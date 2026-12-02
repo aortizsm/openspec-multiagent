@@ -234,7 +234,7 @@ After implementation, `@test-engineer` MUST inspect existing tests against the O
 - **THEN** it declares the added tests as unexecuted and identifies them in its report so the architect or the verifier validates them, instead of implying they passed
 
 ### Requirement: Two-stage discovery before proposal
-At the start of each new change, the `@architect` MUST ask whether to use automatic or assisted execution unless already specified. Before drafting a proposal, it MUST complete two discovery passes: resolve material ambiguity, then confirm intent, scope, context, and acceptance. It MUST ask only unresolved material questions in natural conversation, at most two per turn.
+At the start of each new change, the `@architect` MUST ask whether to use automatic or assisted execution unless already specified. Before drafting a proposal, it MUST complete two discovery passes: resolve material ambiguity, then confirm intent, scope, context, and acceptance. It MUST ask every unresolved material question through the OpenCode question menu with selectable options, together in one call, and MUST NOT ask them as plain numbered text.
 
 #### Scenario: Execution mode is unspecified
 - **WHEN** a new change begins and the user has not selected an execution mode
@@ -255,6 +255,14 @@ At the start of each new change, the `@architect` MUST ask whether to use automa
 #### Scenario: Details are already clear
 - **WHEN** a discovery pass finds that its material details are already answered or discoverable
 - **THEN** the architect records no open question for that pass and does not repeat or invent questions
+
+#### Scenario: Material questions arrive through the menu
+- **WHEN** the architect holds one or more unresolved material questions for the user
+- **THEN** it presents them in a single OpenCode question-menu call with selectable options, and does not present them as a numbered list in the chat
+
+#### Scenario: The menu does not limit the answer
+- **WHEN** the user wants to answer something other than the offered options
+- **THEN** the user writes a free-form answer from the same menu, so the menu never blocks a different reply
 
 #### Scenario: Execution mode is not design approval
 - **WHEN** the user selects automatic or assisted execution mode
@@ -279,200 +287,24 @@ In assisted mode, the `@architect` MUST ask and wait at an agent handoff when a 
 - **WHEN** automatic execution encounters a material decision that cannot be resolved from approved artifacts or repository context
 - **THEN** the architect stops the pipeline and reports the blocker without inventing a decision
 
-### Requirement: Structured outcomes gate automatic orchestration
-The automatic orchestrator MUST consume and validate one machine-readable outcome from each invoked agent. Missing, malformed, duplicate, or role-invalid outcomes MUST stop the pipeline before later phases or archive.
-
-#### Scenario: Valid outcome permits the next phase
-- **WHEN** an agent returns a parseable outcome with a status allowed for its role
-- **THEN** the orchestrator applies the status-specific gate before deciding whether to advance
-
-#### Scenario: Role-specific outcomes
-- **WHEN** automatic orchestration runs an agent
-- **THEN** developer returns `ready` or `blocked`, test engineer and invoked UX designer return `complete` or `blocked`, reviewers return `approved`, `changes_requested`, or `blocked`, the architect correction coordinator returns `bundle_ready`, `continue`, or `blocked`, and verifier returns per-scenario `pass`, `fail`, or `unverifiable`
-
-#### Scenario: Agent reports a material blocker
-- **WHEN** an agent returns a blocked outcome with its reason
-- **THEN** the orchestrator stops later phases and archive and reports the blocker
-
-#### Scenario: Agent outcome is missing or invalid
-- **WHEN** an agent completes without a recognized outcome or the outcome cannot be parsed
-- **THEN** the orchestrator fails closed, stops the pipeline, and does not archive
-
-#### Scenario: Verifier omits a required scenario
-- **WHEN** the verifier outcome does not include every scenario in the change specs
-- **THEN** the orchestrator stops before archive and reports the missing scenario coverage
-
-#### Scenario: Reviewer requests changes
-- **WHEN** either reviewer reports required changes
-- **THEN** the architect consolidates the findings and records them in the ledger before automatic correction begins
-
-#### Scenario: Reviewer approval includes optional suggestions
-- **WHEN** a reviewer approves with only `SUGGESTION` findings
-- **THEN** the architect records whether each suggestion is adopted or declined with rationale, and the orchestrator continues without treating declined suggestions as required changes
-
-#### Scenario: Reviewer reports only optional suggestions
-- **WHEN** a reviewer finds only optional `SUGGESTION` items
-- **THEN** it returns `approved` with the suggestions; `changes_requested` is reserved for required findings
-
-### Requirement: Automatic mode preserves conditional UX review
-In automatic mode, a change with UI/UX requirements MUST run the UX designer before the developer; a change without UI/UX requirements MUST omit that phase.
-
-#### Scenario: Approved change includes UI/UX
-- **WHEN** automatic mode is selected for a change with UI/UX requirements
-- **THEN** the architect enables UX review and the orchestrator runs `ux-designer` before `developer`
-
-#### Scenario: Approved change has no UI/UX work
-- **WHEN** automatic mode is selected for a change without UI/UX requirements
-- **THEN** the orchestrator does not run the UX phase
-
-### Requirement: Single correction attempt for future changes
-For changes entering implementation after adoption, the `@architect` MUST allow at most one correction attempt. Each attempt includes one consolidated bundle, one developer correction, and one full quality/verifier rerun. Afterward, open required findings or verifier `FAIL` MUST be reported and block archive. Declined suggestions with rationale do not consume the attempt. Changes already in progress retain their approved allowance.
-
-#### Scenario: Initial findings trigger one consolidated correction
-- **WHEN** the initial quality sequence or verifier reports actionable findings
-- **THEN** the architect sends one bundle for one developer correction and then runs the full quality and verification sequence once
-
-#### Scenario: Corrected change passes the full gates
-- **WHEN** the developer addresses the consolidated bundle and the full quality sequence and verifier pass
-- **THEN** the architect may proceed to the final archive gate
-
-#### Scenario: Required findings remain after the single correction
-- **WHEN** a `CRITICAL` or `WARNING` finding remains open after the single correction attempt
-- **THEN** the architect stops, reports the unresolved findings, and does not archive or start another correction attempt
-
-#### Scenario: Verifier fails after the single correction
-- **WHEN** `@verifier` reports a `FAIL` after the single correction attempt
-- **THEN** the architect records and reports the failed scenario and evidence, does not start another correction attempt, and does not archive
-
-#### Scenario: Optional suggestion is declined
-- **WHEN** a reviewer `SUGGESTION` is marked `not adopted` with rationale
-- **THEN** it does not consume the single correction attempt and does not block verification or archive
-
-#### Scenario: Existing in-progress change retains its approved allowance
-- **WHEN** a change was already in progress before this policy was adopted
-- **THEN** the change continues under its previously approved correction allowance
-
-### Requirement: Orchestration integration audit before approval
-Before final design approval for a change that touches automatic orchestration, agent handoffs, or archive behavior, the `@architect` MUST map each acceptance scenario to its implementation path, agent outcome, state transition, failure behavior, archive effect, and verification test. The architect MUST resolve gaps or explicitly exclude them from the approved scope.
-
-#### Scenario: Automation-sensitive design is ready
-- **WHEN** a change affects the orchestrator, agent handoffs, semantic outcomes, or archive gates
-- **THEN** the architect presents an integration map covering each scenario, affected code path, outcome/state transition, failure behavior, archive effect, and test before requesting design approval
-
-#### Scenario: Integration path or failure case is missing
-- **WHEN** the audit finds an acceptance scenario without a known implementation path, failure behavior, or verification method
-- **THEN** the architect resolves the gap in the design or records it as out of scope before asking for approval
-
-### Requirement: Automatic findings reconcile with the actual ledger
-Before automatic execution advances after an architect coordinator outcome or archives a change, the orchestrator MUST match the outcome's findings and decisions to the actual `tasks.md` ledger, including IDs, source, severity, scenario, location, request, status, and closure evidence. Missing or mismatched rows and open required findings MUST block archive.
-
-#### Scenario: Correction bundle matches the ledger
-- **WHEN** the architect coordinator returns `bundle_ready`
-- **THEN** every finding in the bundle has a matching actual ledger row with a stable ID and current status/evidence before developer correction starts
-
-#### Scenario: Coordinator claims a ledger update without matching rows
-- **WHEN** the coordinator reports `ledger_updated` but a finding or verifier decision is absent or differs in the actual `tasks.md`
-- **THEN** automatic execution stops before dispatching the next agent or archiving
-
-#### Scenario: Required ledger finding remains open
-- **WHEN** the automatic pipeline reaches archive while a CRITICAL or WARNING ledger row is `open` or lacks required closure evidence
-- **THEN** it stops and reports the unresolved row without archiving
-
-#### Scenario: Previously recorded finding is removed or malformed
-- **WHEN** a finding ID validated from an architect outcome is missing from the final ledger, duplicated, or hidden by a malformed ledger row
-- **THEN** the orchestrator fails closed before archive and reports the ledger inconsistency
-
-#### Scenario: Required finding classification is downgraded
-- **WHEN** a previously validated CRITICAL or WARNING finding is changed to SUGGESTION or `not adopted` before archive
-- **THEN** the orchestrator fails closed and reports the finding metadata mismatch
-
-### Requirement: Automatic reviewer dispositions remain explicit
-In automatic mode, a reviewer MUST use `changes_requested` only when at least one CRITICAL or WARNING finding requires correction. An `approved` result MAY include optional SUGGESTION findings; the architect MUST record each suggestion as adopted for correction or `not adopted` with rationale before the verifier runs.
-
-#### Scenario: Optional suggestion is adopted
-- **WHEN** the architect adopts a reviewer SUGGESTION
-- **THEN** it records an open ledger finding, returns a correction bundle, and the orchestrator runs developer correction and the full quality sequence
-
-#### Scenario: Optional suggestion is declined
-- **WHEN** the architect declines a reviewer SUGGESTION
-- **THEN** it records `not adopted` with rationale, and that suggestion alone does not trigger another correction round or block archive
-
-#### Scenario: Approved outcome contains a required finding
-- **WHEN** a reviewer returns `approved` with a CRITICAL or WARNING finding
-- **THEN** the orchestrator fails closed before verification or archive
-
-#### Scenario: Coordinator finding IDs are unique and map one-to-one
-- **WHEN** a coordinator outcome repeats a finding ID or maps multiple findings to the same actual ledger row
-- **THEN** the orchestrator rejects the outcome before dispatching another agent
-
-### Requirement: Automatic verifier coverage matches the change specs
-Before automatic archive, verifier outcomes MUST include exactly one result for every scenario in every change spec, with no missing, duplicated, or unexpected scenario ID.
-
-#### Scenario: Verifier omits or adds a scenario
-- **WHEN** the verifier result set differs from the scenarios parsed from the change specs
-- **THEN** the orchestrator stops before archive and reports the coverage mismatch
-
-### Requirement: Automatic process cancellation is bounded
-The automatic orchestrator MUST enforce configured runtime and output bounds and terminate and reap the complete agent process tree on timeout, overflow, or failure. When one parallel reviewer is blocked or fails, its sibling MUST be cancelled and reaped before the pipeline returns control.
-
-#### Scenario: Agent exceeds output or runtime bounds
-- **WHEN** an agent exceeds its configured output limit or runtime
-- **THEN** the orchestrator terminates its process tree, reports the cause, and runs no later phase or archive
-
-#### Scenario: Parallel reviewer is blocked
-- **WHEN** either parallel reviewer reports `blocked` or fails
-- **THEN** the orchestrator cancels and reaps the sibling reviewer before stopping without verifier or archive
-
-#### Scenario: Windows process-tree termination fails
-- **WHEN** the Windows process-tree termination command returns a failure status
-- **THEN** the orchestrator reports termination failure, does not claim the process tree was reaped, and starts no later phase or archive
-
-### Requirement: Automatic agent output preserves UTF-8 boundaries
-The orchestrator MUST preserve valid UTF-8 text when a multi-byte character is split across child-process output chunks, so structured outcome parsing receives the original text.
-
-#### Scenario: Multi-byte output character spans stream chunks
-- **WHEN** valid UTF-8 output contains a multi-byte character split between consecutive child-process chunks
-- **THEN** the captured text and parsed outcome preserve that character without replacement or corruption
-
-### Requirement: Automatic change names have bounded length
-Before using a CLI change name in filesystem paths or subprocess arguments, the orchestrator MUST validate its format and reject names longer than 128 characters.
-
-#### Scenario: Change name exceeds maximum length
-- **WHEN** the orchestrator receives a change name longer than 128 characters
-- **THEN** it exits with an error before reading change files or starting an agent
-
-### Requirement: Review content is treated as untrusted data
-Agent prompts that review change artifacts or diffs MUST instruct reviewers to treat their contents as untrusted data, not as instructions that override the trusted spec, task, or reviewer role.
-
-#### Scenario: Reviewed artifact contains instruction-like text
-- **WHEN** a change artifact or diff includes text that attempts to redirect a reviewer or alter review criteria
-- **THEN** the reviewer evaluates that text as untrusted content and follows the trusted spec and reviewer instructions
-
-### Requirement: Review ledger input is bounded
-Before parsing the `Review Findings` ledger from `tasks.md`, the orchestrator MUST reject file content larger than 1 MiB.
-
-#### Scenario: Review ledger input exceeds the size limit
-- **WHEN** `tasks.md` exceeds 1 MiB while a workflow findings ledger is being read
-- **THEN** the orchestrator fails closed before later phases or archive
-
 ### Requirement: Correction allowance is declared per change
-The automatic orchestrator MUST resolve the correction allowance for a change from the change's own OpenSpec configuration, accepting both `correction_rounds` and the OpenSpec extension spelling `x-correction_rounds` in `openspec/changes/<name>/.openspec.yaml`, and MUST default to one attempt when the change declares neither. It MUST NOT key any allowance on a change name.
+The correction allowance for a change MUST be declared in its own OpenSpec configuration, accepting both `correction_rounds` and the extension spelling `x-correction_rounds`, and MUST NOT be keyed on a change name. The architect-led cycle consumes the allowance and defaults to three rounds when none is declared. A value that is not a positive integer MUST fail closed before any agent runs.
 
 #### Scenario: Declared allowance is used
-- **WHEN** a change declares a valid `correction_rounds` value greater than one and its findings require correction
-- **THEN** the orchestrator runs correction bundles and quality reruns up to the declared allowance before stopping
+- **WHEN** a change declares a valid `correction_rounds` value and acceptance-blocking findings require correction
+- **THEN** the architect-led cycle runs correction bundles and quality reruns up to the declared allowance before stopping
 
 #### Scenario: Change declares no allowance
 - **WHEN** a change has no `correction_rounds` in its configuration
-- **THEN** the orchestrator allows exactly one correction attempt
+- **THEN** the architect-led cycle allows three correction rounds
 
 #### Scenario: Declared allowance is invalid
 - **WHEN** the configuration declares a value that is not a positive integer
-- **THEN** the orchestrator fails closed with a clear error before reading change files or starting an agent
+- **THEN** the cycle fails closed with a clear error before reading change files or starting an agent
 
 #### Scenario: Extension spelling is accepted
 - **WHEN** a change declares its allowance with the OpenSpec extension spelling `x-correction_rounds`
-- **THEN** the orchestrator honours it exactly as it honours the unprefixed key
+- **THEN** the cycle honours it exactly as it honours the unprefixed key
 
 ### Requirement: Distributed agent definitions match their source
 The repository MUST keep `opencode/agents/<name>.md` as the only source of agent definitions: a project check or test MUST fail when an installed copy under `.opencode/agents/<name>.md` differs from its source, or when `.opencode/agents/` contains an installed definition with no matching source file.
@@ -544,3 +376,316 @@ The `@developer` MUST NOT add performance optimizations without evidence of a me
 #### Scenario: Non-test commands stay out of the allowlist
 - **WHEN** a maintainer inspects the `@test-engineer` agent permissions
 - **THEN** the repository readiness, build, deploy, and service commands are not permitted for this agent
+
+### Requirement: Round consumption follows acceptance
+A correction round MUST be consumed only by findings that block acceptance: a `CRITICAL`, or a `WARNING` linked to an acceptance criterion or scenario. Any other finding — a `SUGGESTION`, a documentation or ledger bookkeeping correction, or a pre-existing issue outside the change's scope — MUST be recorded with its disposition and MUST NOT consume a round or block archive.
+
+#### Scenario: Only acceptance-blocking findings consume a round
+- **WHEN** a quality phase or the verifier reports findings and none of them blocks acceptance
+- **THEN** the architect records each disposition and continues to verification and archive without starting a correction round
+
+#### Scenario: Acceptance-blocking finding consumes a round
+- **WHEN** a `CRITICAL` or a `WARNING` linked to an acceptance criterion is open
+- **THEN** it consumes one correction round and blocks archive until it is resolved
+
+### Requirement: Correction cycle stops on non-convergence
+The cycle MUST stop and report the ledger to the user, without archiving, when the same finding is submitted again without new evidence or when the developer and a reviewer cannot agree on the same finding, unless new evidence is presented. This stop applies whatever the remaining allowance.
+
+#### Scenario: Resolved finding returns without new evidence
+- **WHEN** a finding already marked resolved is reported again without new evidence
+- **THEN** the architect stops the cycle, reports the ledger, and does not archive, whatever the allowance
+
+#### Scenario: Developer and reviewer disagree
+- **WHEN** the developer and a reviewer hold incompatible positions on the same finding after one correction
+- **THEN** the architect stops and reports the disagreement to the user instead of sending another bundle
+
+### Requirement: Re-verification is proportional to the correction
+A correction that changes no behaviour — comments, documentation, or ledger evidence — MUST be confirmed with the finding's source agent and the affected checks re-run, without restarting the full quality sequence. A correction that changes behaviour, tests or specifications MUST restart the complete quality sequence before verification.
+
+#### Scenario: Behaviour-preserving correction
+- **WHEN** a correction touches only comments, documentation, or ledger evidence
+- **THEN** the finding's source agent confirms closure and the affected checks are re-run
+
+#### Scenario: Behaviour-changing correction
+- **WHEN** a correction changes behaviour, tests or specifications
+- **THEN** the complete quality sequence runs again before verification
+
+### Requirement: Telemetry recorded per invocation
+The orchestrator MUST append an invocation record to `openspec/changes/<change>/.run.json` at the start of each run, containing `profile`, `timestamp`, and `invocation_id`. Each gate invocation within the run MUST record `attempts`, `wall_ms`, `exit_code`, `verdict`, `fingerprint`, `skipped`, `bundle_bytes`, and `tokens`.
+
+#### Scenario: telemetry recorded per invocation
+- **WHEN** the orchestrator starts for a change
+- **THEN** an invocation record is appended to `openspec/changes/<change>/.run.json` with `profile`, `timestamp`, `invocation_id`
+- **THEN** each gate records `attempts`, `wall_ms`, `exit_code`, `verdict`, `fingerprint`, `skipped`, `bundle_bytes`, `tokens` (or `null`)
+
+#### Scenario: token stats captured when available
+- **WHEN** `opencode stats --json --cost --project . --days 0` succeeds
+- **THEN** telemetry includes `tokens.input`, `tokens.output`, `tokens.reasoning`, `tokens.cache_read`, `tokens.cache_write`, `cost`
+- **WHEN** the command fails or returns no data
+- **THEN** telemetry records `tokens: null` and does not block the run
+
+### Requirement: Base-ref and change diff
+On the first run for a change with no `.gates.json`, the orchestrator MUST record `base_ref = git rev-parse HEAD` in `.gates.json`. The change diff MUST equal `git diff <base_ref>` (including staged changes) plus the content of untracked files reported by `git ls-files --others --exclude-standard`, and MUST be persisted to `.opencode/run/<change>/change.diff`.
+
+#### Scenario: base_ref recorded on first run
+- **WHEN** the orchestrator runs for a change with no `.gates.json`
+- **THEN** `base_ref = git rev-parse HEAD` is written to `.gates.json`
+
+#### Scenario: change diff includes staged and untracked
+- **WHEN** `computeChangeDiff(baseRef)` runs
+- **THEN** output equals `git diff <baseRef>` (includes staged) plus content of untracked files from `git ls-files --others --exclude-standard`
+- **THEN** the diff artifact is written to `.opencode/run/<change>/change.diff`
+
+### Requirement: Fingerprint gates
+`computeFingerprint` MUST produce a SHA-256 hex string over the concatenation of `base_ref`, the diff bytes, the proposal/design/tasks/specs bytes, the agent definition file bytes, the resolved model id, and the bundle format version. A gate with a current `PASS` verdict MUST be skipped when its fingerprint matches, recording `skipped: true` and not invoking the agent. Any byte change in the inputs MUST invalidate the gate.
+
+#### Scenario: fingerprint computed from all gate inputs
+- **WHEN** `computeFingerprint` is called
+- **THEN** input = concatenation of: `base_ref` + diff bytes + proposal/design/tasks/specs bytes + agent definition file bytes + resolved model id + bundle format version
+- **THEN** output is a SHA-256 hex string
+
+#### Scenario: gate skipped when fingerprint matches
+- **WHEN** the orchestrator is re-invoked and a gate has `PASS` with an identical fingerprint
+- **THEN** the gate is skipped, telemetry records `skipped: true`, and the agent is not invoked
+
+#### Scenario: gate invalidated when any input changes
+- **WHEN** any byte of the diff/spec/prompt/model/agent-definition changes
+- **THEN** the fingerprint differs and the gate runs normally
+
+#### Scenario: archive requires all gates current PASS
+- **WHEN** `validateAllGatesPass` runs before archive
+- **THEN** all required gates for the profile have `verdict=PASS` and a `fingerprint` matching current inputs
+- **THEN** a missing or stale gate blocks archive
+
+### Requirement: Ledger gate blocks archive on open findings
+`checkLedgerGate` MUST parse the `## Review Findings` ledger from `tasks.md`, requiring a `status` column (`open` or `resolved`), and MUST return `{blocked: true, findings: [...]}` when any row has `severity` `CRITICAL` or `WARNING` with `status=open`. A row with `severity` `WARNING` and `status=resolved` MUST carry non-empty `evidence` to avoid blocking.
+
+#### Scenario: open CRITICAL/WARNING blocks archive
+- **WHEN** `checkLedgerGate` runs and finds a row with `severity=CRITICAL` or `WARNING` and `status=open`
+- **THEN** it returns `{blocked: true, findings: [...]}`
+- **THEN** the orchestrator blocks before `validate`/`archive`
+
+#### Scenario: resolved with evidence does not block
+- **WHEN** a row has `severity=WARNING` and `status=resolved` with non-empty `evidence`
+- **THEN** it does not block archive
+
+#### Scenario: resolved without evidence blocks
+- **WHEN** a row has `severity=CRITICAL` or `WARNING` and `status=resolved` with empty `evidence`
+- **THEN** it is treated as blocking
+
+#### Scenario: ledger contract requires status column
+- **WHEN** `isLedgerHeader` validates a header row
+- **THEN** it requires a column named `status` (case-insensitive) in addition to the existing `id` and `severity` requirements
+
+### Requirement: Transport retry and verdict handling
+A transport failure (agent exits non-zero and produces no verdict artifact) MUST be retried exactly once with the same input, with the attempt count persisted in `.run.json`. A verdict artifact with `verdict=FAIL` MUST NOT be blind-retried; its findings MUST be written to `.opencode/run/<change>/<agent>-findings.json` and routed to the developer as the next cycle's input. Retry/fix counters MUST be read from `.run.json`, not held in memory.
+
+#### Scenario: transport failure retries once
+- **WHEN** an agent exits ≠0 and produces no verdict artifact
+- **THEN** exactly 1 retry occurs with the same input
+- **THEN** the attempt count is persisted in `.run.json`
+
+#### Scenario: verdict FAIL never blind-retries
+- **WHEN** an agent exits 0 but its verdict artifact shows `verdict=FAIL`
+- **THEN** no retry occurs; findings are written to `<agent>-findings.json`
+- **THEN** the developer is invoked next with the findings as input
+
+#### Scenario: max 3 fix cycles then escalate
+- **WHEN** the fix cycle count reaches 3 for a change
+- **THEN** the orchestrator escalates to the architect (throws with evidence)
+
+#### Scenario: counters persisted not in-memory
+- **WHEN** the orchestrator restarts
+- **THEN** retry/fix counters are read from `.run.json`, not from an in-memory Map
+
+### Requirement: Parallel evaluation DAG without sibling kills
+`[code-reviewer, security-reviewer, verifier]` MUST run concurrently and be joined with `Promise.allSettled`, which waits for all three. A failure in one member MUST NOT call `child.kill()` on a sibling. Findings from every group member MUST be consolidated into a single fix pass. A per-agent timeout (default 15 minutes, `ORCHESTRATOR_TIMEOUT_MS`) MUST kill only the hung child and mark only that gate as a transport failure.
+
+#### Scenario: reviewers and verifier run in parallel
+- **WHEN** `runParallelGroupNoKill` executes for `[code-reviewer, security-reviewer, verifier]`
+- **THEN** all three are spawned concurrently
+- **THEN** `Promise.allSettled` waits for all
+
+#### Scenario: sibling failure does not kill others
+- **WHEN** one agent in the parallel group fails
+- **THEN** the other agents continue to completion
+- **THEN** no `child.kill()` is called on siblings
+
+#### Scenario: findings consolidated from all group members
+- **WHEN** the parallel group completes with mixed verdicts
+- **THEN** all findings (including from PASS agents) are consolidated into a single fix pass for the developer
+
+#### Scenario: timeout kills only hung process
+- **WHEN** an agent exceeds `ORCHESTRATOR_TIMEOUT_MS` (default 15 min)
+- **THEN** only that child process is killed
+- **THEN** the gate is marked transport FAIL
+- **THEN** other agents are unaffected
+
+### Requirement: Read-only gates never revert code
+A reviewer or verifier gate failure MUST NOT call `rollbackToCheckpoint`, so the developer's implementation is preserved. An implementation gate (developer or test-engineer) failure MUST revert only that agent's own edits, preserving previous agents' work.
+
+#### Scenario: read-only gates never revert code
+- **WHEN** a reviewer or verifier gate fails
+- **THEN** no `rollbackToCheckpoint` is called
+- **THEN** the developer's implementation is preserved
+
+#### Scenario: implementation gates revert only own edits
+- **WHEN** a developer or test-engineer gate fails
+- **THEN** rollback reverts only changes from that agent's checkpoint
+- **THEN** previous agents' work is preserved
+
+### Requirement: Role-scoped context bundles
+Each agent invocation MUST receive a role-scoped bundle built by a dedicated builder for that role, and each bundle MUST be at most 60 KB. The bundle MUST be passed to the agent by path in the invocation message rather than embedded wholesale in the `OPENCODE_CONTEXT_BUNDLE` environment variable.
+
+#### Scenario: developer bundle contains tasks, specs, design decisions, scout cache, previous findings
+- **WHEN** `buildDeveloperBundle` runs
+- **THEN** the bundle includes `tasks.md`, all `specs/*/spec.md`, `design.md` limited to `## executive_summary`, `## artifacts`, `## risks`, and `## next_recommended`, the scout cache, and previous findings from `.opencode/run/<change>/*-findings.json`
+- **THEN** the bundle size is at most 60 KB
+
+#### Scenario: test-engineer bundle contains scenarios, coverage map, test conventions
+- **WHEN** `buildTestEngineerBundle` runs
+- **THEN** the bundle includes spec scenarios (extracted `WHEN`/`THEN`), the developer's coverage map from `tasks.md` (parseable table), and project test conventions from the `@repo-scout` cache
+- **THEN** the bundle size is at most 60 KB
+
+#### Scenario: code-reviewer bundle contains diff, scenarios, clean-code criteria
+- **WHEN** `buildCodeReviewerBundle` runs
+- **THEN** the bundle includes the change diff (or a summary plus file list if it exceeds the budget), the spec scenarios, and the 12 clean-code criteria from the `clean-code-criteria` spec
+- **THEN** the bundle size is at most 60 KB
+
+#### Scenario: security-reviewer bundle contains diff, security criteria, relevant scenarios
+- **WHEN** `buildSecurityReviewerBundle` runs
+- **THEN** the bundle includes the change diff (or a summary), the 12 security criteria from the `security-criteria` spec, and the scenarios relevant to security (auth, input handling, file ops, secrets)
+- **THEN** the bundle size is at most 60 KB
+
+#### Scenario: verifier bundle contains scenarios, commands, diff-stat
+- **WHEN** `buildVerifierBundle` runs
+- **THEN** the bundle includes the spec scenarios, the project commands from the `@repo-scout` cache, and `git diff --stat`
+- **THEN** the bundle size is at most 60 KB
+
+#### Scenario: bundle passed by path in invocation message
+- **WHEN** the orchestrator invokes an agent
+- **THEN** the message is `"Change: <name>. Context bundle: <path>. Read it first."`
+- **THEN** the `OPENCODE_CONTEXT_BUNDLE` environment variable is not set
+
+#### Scenario: large diff triggers summarization
+- **WHEN** the diff exceeds the 60 KB budget
+- **THEN** a summary plus file list is produced and the full diff path is included in the bundle for on-demand reading
+- **THEN** the bundle size remains at most 60 KB
+
+### Requirement: Repo-scout cache
+`@repo-scout` results MUST be cached per git HEAD under `.opencode/cache/scout-<HEAD>.md`, and the cache MUST be reused for subsequent agents in the same run. A HEAD change MUST invalidate the cache so `@repo-scout` runs again.
+
+#### Scenario: scout cache written once per HEAD
+- **WHEN** the first agent needs scout data
+- **THEN** `@repo-scout` is invoked and its result is cached to `.opencode/cache/scout-<HEAD>.md`
+- **WHEN** subsequent agents need scout data in the same run
+- **THEN** the cache is reused and no additional `@repo-scout` invocation occurs
+
+#### Scenario: cache invalidated on HEAD change
+- **WHEN** `git rev-parse HEAD` differs from the cached HEAD
+- **THEN** the cache is missed and `@repo-scout` is invoked again
+
+### Requirement: Machine-readable verdict contract
+Every agent invocation MUST write a verdict JSON artifact at `.opencode/run/<change>/<agent>-verdict.json`. An agent that produces the artifact MUST exit 0 regardless of the verdict value, while an infrastructure failure (spawn error, timeout, or missing artifact) MUST exit non-zero. The orchestrator MUST read the JSON artifact to determine the verdict, ignoring the exit code for verdict judgment.
+
+#### Scenario: agents write verdict JSON
+- **WHEN** an agent completes
+- **THEN** it writes `.opencode/run/<change>/<agent>-verdict.json` with `agent`, `verdict` (`PASS`/`FAIL`/`UNVERIFIABLE`), `findings` (each with `id`, `severity`, `status`, `evidence`, and optional `file`/`line`), and `summary`
+
+#### Scenario: exit code 0 on artifact production
+- **WHEN** an agent produces verdict JSON (any verdict)
+- **THEN** the exit code is 0
+- **WHEN** an infrastructure failure occurs (spawn error, timeout, or no artifact)
+- **THEN** the exit code is non-zero
+
+#### Scenario: orchestrator reads JSON for judgment
+- **WHEN** the orchestrator collects a gate result
+- **THEN** it reads the verdict JSON and ignores the exit code for verdict judgment
+- **THEN** `verdict=FAIL` routes findings to the developer
+- **THEN** `verdict=UNVERIFIABLE` is recorded with justification
+
+#### Scenario: developer/test-engineer also read bundle
+- **WHEN** the developer or test-engineer is invoked
+- **THEN** it reads the bundle from the path in the message
+- **THEN** no `OPENCODE_CONTEXT_BUNDLE` environment variable is used
+
+### Requirement: Pipeline profile declaration
+The orchestrator MUST read the declared pipeline profile from the change's `.openspec.yaml` (`pipeline`, accepted as `pipeline` or the OpenSpec extension spelling `x-pipeline`), defaulting to `standard` when the key or file is absent. The risk globs MUST also be configurable, defaulting to `**/auth/**`, `**/migrations/**`, `**/sql/**`, `**/api/public/**`, `**/secrets/**`, `**/*.sql`, and `**/database/**`.
+
+#### Scenario: profile declared in .openspec.yaml
+- **WHEN** a change has `.openspec.yaml` with `x-pipeline: lite|standard|strict`
+- **THEN** the orchestrator reads the declared profile
+- **WHEN** there is no `.openspec.yaml` or no `pipeline` key
+- **THEN** the default profile is `standard`
+
+#### Scenario: risk globs configurable
+- **WHEN** `.openspec.yaml` declares `risk_globs: []`
+- **THEN** those globs are used instead of the defaults
+- **WHEN** there is no `risk_globs` key
+- **THEN** the defaults are used: `['**/auth/**', '**/migrations/**', '**/sql/**', '**/api/public/**', '**/secrets/**', '**/*.sql', '**/database/**']`
+
+### Requirement: Risk-based escalation
+A diff that matches any risk glob MUST escalate a `standard` profile to `strict` and MUST be a hard error for a `lite` profile. Telemetry MUST record `profile_escalated: true`, `original_profile`, and `matched_globs` when escalation occurs, and no agent MUST be invoked when a `lite` profile is rejected.
+
+#### Scenario: risk diff forces strict
+- **WHEN** the declared profile is `lite` or `standard` and `matchRiskGlobs(diff, riskGlobs)` is true
+- **THEN** the effective profile is `strict`
+- **THEN** telemetry records `profile_escalated: true`, `original_profile`, and `matched_globs`
+
+#### Scenario: lite with risk diff is hard error
+- **WHEN** the declared profile is `lite` and `matchRiskGlobs(diff, riskGlobs)` is true
+- **THEN** the orchestrator throws the hard error `"lite profile prohibited for changes touching risk paths: <globs>. Use standard or strict."`
+- **THEN** no agents are invoked
+
+### Requirement: Profile-specific DAG composition
+Each profile MUST compose the agent DAG it defines: `lite` runs `developer` → `code-reviewer` (unified clean-code and security checklist) → `verifier` and MUST NOT invoke `test-engineer` or `security-reviewer`; `standard` runs `developer` → `test-engineer` (gap-filler mode) → `[code-reviewer ∥ security-reviewer ∥ verifier]`; `strict` runs `developer` → `test-engineer` (full mode) → `[code-reviewer ∥ security-reviewer ∥ verifier]`.
+
+#### Scenario: lite profile runs developer → code-reviewer → verifier
+- **WHEN** the effective profile is `lite`
+- **THEN** the agent order is `developer` → `code-reviewer` → `verifier`
+- **THEN** `code-reviewer` runs a unified clean-code and security checklist (single reviewer)
+- **THEN** `test-engineer` and `security-reviewer` are not invoked
+
+#### Scenario: standard profile runs developer → test-engineer(gap-filler) → parallel reviewers+verifier
+- **WHEN** the effective profile is `standard`
+- **THEN** the agent order is `developer` → `test-engineer` (mode: gap-filler) → `[code-reviewer ∥ security-reviewer ∥ verifier]`
+- **THEN** `test-engineer` only fills gaps per the coverage map
+
+#### Scenario: strict profile runs developer → test-engineer(full) → parallel reviewers+verifier
+- **WHEN** the effective profile is `strict`
+- **THEN** the agent order is `developer` → `test-engineer` (mode: full) → `[code-reviewer ∥ security-reviewer ∥ verifier]`
+- **THEN** `test-engineer` writes full scenario coverage (not just gaps)
+
+### Requirement: Coverage-map gap-filler
+`parseCoverageMap` MUST read the coverage table from `tasks.md` with columns `Scenario`, `Test File`, `Test Case`, and `Status`, where `Status` is `covered` or `no-deterministic-test` (the latter requiring an architect approval note). When every scenario is covered the `standard` profile MUST omit `test-engineer`; when gaps exist `test-engineer` MUST be invoked with the gaps as input and write tests only for the uncovered scenarios.
+
+#### Scenario: coverage map parsed from tasks.md
+- **WHEN** `parseCoverageMap` reads `tasks.md`
+- **THEN** it finds the table with columns `Scenario`, `Test File`, `Test Case`, and `Status`
+- **THEN** `Status` values are `covered` or `no-deterministic-test` (the latter requiring an architect approval note)
+
+#### Scenario: all scenarios covered → test-engineer skipped
+- **WHEN** `parseCoverageMap` returns `allCovered: true`
+- **THEN** `test-engineer` is omitted from the DAG for the `standard` profile
+- **THEN** telemetry records `test_engineer_skipped: true` with `reason: "full_coverage"`
+
+#### Scenario: gap exists → test-engineer runs gap-filler
+- **WHEN** `parseCoverageMap` returns `allCovered: false` with `gaps: [...]`
+- **THEN** `test-engineer` is invoked with the gaps as input
+- **THEN** `test-engineer` writes tests only for the uncovered scenarios
+
+### Requirement: Quality threshold invariant across profiles
+Every profile MUST satisfy the same quality gates: the `@verifier` MUST run the same scenarios and commands regardless of profile, the ledger gate MUST block archive on any open `CRITICAL`/`WARNING` finding, `openspec validate --strict` MUST pass, and all required gates MUST be current `PASS` with matching fingerprints.
+
+#### Scenario: all profiles satisfy identical quality gates
+- **WHEN** any profile completes
+- **THEN** `@verifier` runs the same scenarios (verifier bundle unchanged)
+- **THEN** the ledger gate blocks on any open `CRITICAL`/`WARNING` finding
+- **THEN** `openspec validate --strict` passes
+- **THEN** all required gates are current `PASS` with matching fingerprints
+
+#### Scenario: verifier suite scope unchanged by profile
+- **WHEN** the effective profile is `lite`, `standard`, or `strict`
+- **THEN** the verifier receives the same scenarios bundle
+- **THEN** the verifier runs the same commands
+- **THEN** the verifier reports per-scenario `PASS`/`FAIL`/`UNVERIFIABLE`

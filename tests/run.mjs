@@ -767,6 +767,506 @@ test("architect prompt: constructs queries with safe input boundaries", assertSa
 test("architect prompt: protects sensitive output and reports blockers", assertSensitiveOutputAndBlockers);
 
 // ---------------------------------------------------------------------------
+// Architect prompt contract regression: project command execution
+// ---------------------------------------------------------------------------
+
+const ARCHITECT_SOURCE_PROMPT = join(process.cwd(), "opencode", "agents", "architect.md");
+const ARCHITECT_INSTALLED_PROMPT = join(process.cwd(), ".opencode", "agents", "architect.md");
+
+function readArchitectPromptAt(path) {
+  return readFileSync(path, "utf8");
+}
+
+function assertExecutionMandate(prompt) {
+  assert.match(prompt, /can execute shell commands directly/i);
+  assert.match(prompt, /project['`]?s own tooling/i);
+}
+
+function assertAntiDelegationRule(prompt) {
+  assert.match(prompt, /never ask the user to run a command/i);
+  assert.match(prompt, /general inability to execute commands/i);
+}
+
+function assertAllowlistRemoved(prompt) {
+  assert.ok(
+    !prompt.includes("You MAY run read-only verification commands"),
+    "la allowlist cerrada de solo lectura debe haber desaparecido"
+  );
+  assert.ok(
+    !prompt.includes("You NEVER implement anything yourself"),
+    "la prohibición categórica de implementar debe haber desaparecido"
+  );
+}
+
+function assertEditingBoundary(prompt) {
+  assert.match(prompt, /@developer['`]*s work/i);
+  assert.match(prompt, /delegated through a `tasks\.md` row/i);
+  assert.ok(
+    !/may also edit source code/i.test(prompt),
+    "el over-grant 'may also edit source code' no debe reaparecer"
+  );
+}
+
+test("architect source prompt: execution mandate and anti-delegation rule", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT);
+  assertExecutionMandate(prompt);
+  assertAntiDelegationRule(prompt);
+});
+
+test("architect source prompt: closed read-only allowlist removed", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT);
+  assertAllowlistRemoved(prompt);
+});
+
+test("architect source prompt: editing boundary maintained", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT);
+  assertEditingBoundary(prompt);
+});
+
+test("architect installed copy: execution mandate and anti-delegation rule", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_INSTALLED_PROMPT);
+  assertExecutionMandate(prompt);
+  assertAntiDelegationRule(prompt);
+});
+
+test("architect installed copy: closed read-only allowlist removed", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_INSTALLED_PROMPT);
+  assertAllowlistRemoved(prompt);
+});
+
+test("architect installed copy: editing boundary maintained", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_INSTALLED_PROMPT);
+  assertEditingBoundary(prompt);
+});
+
+function assertConcreteBlockerAndNextStep(prompt) {
+  assert.match(prompt, /if a command fails or a tool is missing/i);
+  assert.match(prompt, /report the concrete blocker.{0,60}smallest next step/i);
+}
+
+function assertNonMutatingInspection(prompt) {
+  assert.match(prompt, /non-mutating/i);
+  assert.match(prompt, /--dry-run/);
+  assert.match(prompt, /report what it would change/);
+  assert.ok(
+    !/prefer non-mutating modes when the tool offers them/i.test(prompt),
+    "la preferencia blanda de no mutar fue reemplazada por la regla vinculante"
+  );
+}
+
+test("architect source prompt: reports concrete blocker and smallest next step", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT);
+  assertConcreteBlockerAndNextStep(prompt);
+});
+
+test("architect source prompt: prefers non-mutating inspection modes", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT);
+  assertNonMutatingInspection(prompt);
+});
+
+function assertMutationNeedsUserRequest(prompt) {
+  assert.match(prompt, /cannot run without mutating the project/i);
+  assert.match(prompt, /user did not ask for it/i);
+  assert.match(
+    prompt,
+    /report what it would change and do not run it unless the user then asks/i,
+    "el architect debe reportar y no ejecutar salvo que el usuario lo pida"
+  );
+  assert.ok(
+    !/report what it would change before running it/i.test(prompt),
+    "la redacción superada 'report what it would change before running it' no debe persistir"
+  );
+}
+
+test("architect source prompt: does not mutate without user request", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT);
+  assertMutationNeedsUserRequest(prompt);
+});
+
+test("architect installed copy: does not mutate without user request", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_INSTALLED_PROMPT);
+  assertMutationNeedsUserRequest(prompt);
+});
+
+test("architect installed copy is byte-identical to source", () => {
+  const source = readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT);
+  const installed = readArchitectPromptAt(ARCHITECT_INSTALLED_PROMPT);
+  assert.strictEqual(
+    installed,
+    source,
+    "installed .opencode/agents/architect.md must be byte-identical to opencode/agents/architect.md"
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Architect prompt contract regression: editing boundary
+// ---------------------------------------------------------------------------
+
+const EDITABLE_RESOURCES = Object.freeze([
+  "openspec/**",
+  "AGENTS.md",
+  "opencode/agents/*",
+  ".opencode/agents/*",
+  "README.md",
+  "docs/**",
+]);
+
+function extractFrontmatter(prompt) {
+  const opening = prompt.indexOf("---\n");
+  const body = prompt.slice(opening + 4);
+  const closing = body.indexOf("\n---");
+  return body.slice(0, closing);
+}
+
+function assertDeclaredWritableResourcesPresent(prompt) {
+  const frontmatter = extractFrontmatter(prompt);
+  for (const resource of EDITABLE_RESOURCES) {
+    const escaped = escapeRegExp(resource);
+    const grant = new RegExp(`action: edit\\s+resource: "${escaped}"\\s+effect: allow`, "g");
+    assert.strictEqual(
+      countOccurrences(prompt, grant),
+      1,
+      `edit grant on ${resource} must appear exactly once (frontmatter only)`,
+    );
+    assert.ok(grant.test(frontmatter), `edit grant on ${resource} missing from frontmatter`);
+  }
+}
+
+function assertDelegationRulePresent(prompt) {
+  assert.match(prompt, /tests, application source and `scripts\/\*\*`/i);
+  assert.match(prompt, /delegated through a `tasks\.md` row/i);
+  assert.match(prompt, /because they change verifiable behaviour/i);
+  assertPhraseAppearsOnce(
+    prompt,
+    "Your writable resources are",
+    "writable-resources phrase must appear exactly once",
+  );
+  assertPhraseAppearsOnce(
+    prompt,
+    "Never use shell commands to edit files",
+    "no-shell-editing phrase must appear exactly once",
+  );
+}
+
+function assertPhraseAppearsOnce(prompt, phrase, message) {
+  assert.strictEqual(
+    countOccurrences(prompt, phrase),
+    1,
+    message,
+  );
+}
+
+function assertShellEditingAbsent(prompt) {
+  // The old note positively instructed shell editing: "use shell commands (sed, echo, redirection)...".
+  assert.ok(
+    !/use shell commands[\s\S]{0,100}?(?:sed|echo|redirection)/i.test(prompt),
+    "no positive instruction to edit via shell commands (sed, echo, redirection)",
+  );
+  assert.ok(
+    !/## File Editing Permissions/i.test(prompt),
+    "## File Editing Permissions section must be absent",
+  );
+  // redirection is anchored to the shell-editing sentence; legitimate standalone uses are allowed.
+  assert.ok(
+    !/(?:sed|echo|shell commands|File Editing Permissions)[\s\S]{0,100}?redirection|redirection[\s\S]{0,100}?(?:sed|echo|shell commands|File Editing Permissions)/i.test(prompt),
+    "redirection must not be presented as a shell editing route",
+  );
+}
+
+function assertEditAllowlistGrantsDeclaredResources(prompt) {
+  const frontmatter = extractFrontmatter(prompt);
+  assert.ok(
+    /action: edit\s+resource: "\*"\s+effect: deny/.test(frontmatter),
+    'frontmatter edit allowlist must deny resource: "*"',
+  );
+  assert.ok(
+    !/action: edit\s+resource: "\*"\s+effect: allow/.test(frontmatter),
+    'frontmatter must not allow resource: "*" under action: edit',
+  );
+  assertAllowedResourcesEqualDeclared(frontmatter);
+}
+
+function assertAllowedResourcesEqualDeclared(frontmatter) {
+  const allowed = editAllowResources(frontmatter);
+  assert.deepStrictEqual(
+    [...allowed].sort(),
+    [...EDITABLE_RESOURCES].sort(),
+    'frontmatter edit allow must grant exactly the declared writable resources',
+  );
+}
+
+// Parse the frontmatter entry by entry instead of with a single ordered
+// regex: OpenCode reads the frontmatter as YAML, where key order inside an
+// entry is not meaningful, so an added entry with `effect:` before
+// `resource:` still grants the permission in practice. Splitting on
+// `- action: ` isolates each block, so `resource` and `effect` are read from
+// the same entry regardless of their relative order, and a later entry cannot
+// bleed into the previous block's captured values.
+function editAllowResources(frontmatter) {
+  const allowed = new Set();
+  const blocks = frontmatter.split(/- action: /);
+  blocks.shift(); // descarta el encabezado anterior a la primera entrada
+  for (const block of blocks) {
+    if (blockAction(block) !== "edit") continue;
+    const resource = blockResource(block);
+    const effect = blockEffect(block);
+    if (resource !== null && effect === "allow") allowed.add(resource);
+  }
+  return allowed;
+}
+
+function blockAction(block) {
+  const action = /^(\w+)/.exec(block);
+  return action === null ? null : action[1];
+}
+
+function blockResource(block) {
+  const match = /resource: "([^"]+)"/.exec(block);
+  return match === null ? null : match[1];
+}
+
+function blockEffect(block) {
+  const match = /effect: (allow|deny)/.exec(block);
+  return match === null ? null : match[1];
+}
+
+function assertEditAllowlistExcludesBehaviourFiles(prompt) {
+  // Tests, application source code and scripts are not writable resources;
+  // they are delegated to @developer through a tasks.md row.
+  // Redundant with the exact-set check above; kept as an explicit,
+  // readable assertion of the behaviour-file exclusion.
+  for (const resource of ["tests/*", "scripts/**"]) {
+    const escaped = escapeRegExp(resource);
+    const pattern = new RegExp(`action: edit\\s+resource: "${escaped}"\\s+effect: allow`);
+    assert.ok(
+      !pattern.test(prompt),
+      `edit allowlist must not grant edit on ${resource}`,
+    );
+  }
+}
+
+test("architect source prompt: declared writable resources present", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT);
+  assertDeclaredWritableResourcesPresent(prompt);
+});
+
+test("architect source prompt: delegation rule for tests source scripts present", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT);
+  assertDelegationRulePresent(prompt);
+});
+
+test("architect source prompt: no shell-editing instruction remains", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT);
+  assertShellEditingAbsent(prompt);
+});
+
+test("architect source prompt: edit allowlist grants declared resources and keeps star deny", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT);
+  assertEditAllowlistGrantsDeclaredResources(prompt);
+});
+
+test("architect installed copy: declared writable resources present", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_INSTALLED_PROMPT);
+  assertDeclaredWritableResourcesPresent(prompt);
+});
+
+test("architect installed copy: delegation rule for tests source scripts present", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_INSTALLED_PROMPT);
+  assertDelegationRulePresent(prompt);
+});
+
+test("architect installed copy: no shell-editing instruction remains", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_INSTALLED_PROMPT);
+  assertShellEditingAbsent(prompt);
+});
+
+test("architect installed copy: edit allowlist grants declared resources and keeps star deny", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_INSTALLED_PROMPT);
+  assertEditAllowlistGrantsDeclaredResources(prompt);
+});
+
+test("architect source prompt: edit allowlist denies tests and scripts", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT);
+  assertEditAllowlistExcludesBehaviourFiles(prompt);
+});
+
+test("architect installed copy: edit allowlist denies tests and scripts", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_INSTALLED_PROMPT);
+  assertEditAllowlistExcludesBehaviourFiles(prompt);
+});
+
+// ---------------------------------------------------------------------------
+// 10.5. Architect prompt contract regression: single definition
+//       (capability: agent-definition-integrity)
+// ---------------------------------------------------------------------------
+
+const EXPECTED_HEADINGS = Object.freeze([
+  "## Read-only Database Reviews",
+  "A) Preflight",
+  "B) Project awareness",
+  "## Aprobación del diseño y ejecución del change",
+  "C) Discovery and alignment",
+  "## Memory (Engram)",
+  "## OpenSpec Guidance",
+  "D) Subagent delegation — pass full context",
+  "E) Implementation and review loop",
+  "F) Close the spec (archive)",
+]);
+
+// Secciones que existen en una sola copia y deben sobrevivir byte a byte.
+const UNIQUE_SECTIONS = Object.freeze([
+  "## Read-only Database Reviews",
+  "D) Subagent delegation — pass full context",
+  "E) Implementation and review loop",
+  "F) Close the spec (archive)",
+]);
+
+function countOccurrences(text, pattern) {
+  const regex = pattern instanceof RegExp
+    ? pattern
+    : new RegExp(escapeRegExp(pattern), "g");
+  return (text.match(regex) || []).length;
+}
+
+function assertFrontmatterDelimiters(prompt, where) {
+  const delimiterCount = (prompt.match(/^---$/gm) || []).length;
+  assert.strictEqual(
+    delimiterCount,
+    2,
+    `${where}: exactly two --- delimiters (frontmatter only)`,
+  );
+}
+
+function assertExpectedHeadingsUnique(prompt, where) {
+  for (const heading of EXPECTED_HEADINGS) {
+    assert.strictEqual(
+      countOccurrences(prompt, heading),
+      1,
+      `${where}: heading "${heading}" must appear exactly once`,
+    );
+  }
+}
+
+function assertNoBodyPermissions(prompt, where) {
+  const frontmatterEnd = prompt.indexOf("\n---\n", 4);
+  const body = prompt.slice(frontmatterEnd + 5);
+  assert.ok(
+    !/^permissions:\s*$/m.test(body),
+    `${where}: permissions: must not appear outside the frontmatter`,
+  );
+}
+
+function assertUniqueSectionsPresent(prompt, where) {
+  for (const section of UNIQUE_SECTIONS) {
+    assert.ok(
+      countOccurrences(prompt, section) === 1,
+      `${where}: unique section "${section}" must be present exactly once`,
+    );
+  }
+}
+
+function allHeadings(text) {
+  const marked = (text.match(/^#{1,6} .+$/gm) || []);
+  const lettered = (text.match(/^[A-F]\) .+$/gm) || []);
+  return [...marked, ...lettered];
+}
+
+function assertNoRepeatedHeadings(prompt, where) {
+  for (const heading of allHeadings(prompt)) {
+    assert.strictEqual(
+      countOccurrences(prompt, heading),
+      1,
+      `${where}: heading "${heading}" appears more than once`,
+    );
+  }
+}
+
+function assertSingleDefinition(prompt, where) {
+  assertFrontmatterDelimiters(prompt, where);
+  assertExpectedHeadingsUnique(prompt, where);
+  assertNoBodyPermissions(prompt, where);
+  assertUniqueSectionsPresent(prompt, where);
+  assertNoRepeatedHeadings(prompt, where);
+}
+
+test("architect source prompt: single definition (agent-definition-integrity)", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT);
+  assertSingleDefinition(prompt, "fuente");
+});
+
+test("architect installed copy: single definition (agent-definition-integrity)", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_INSTALLED_PROMPT);
+  assertSingleDefinition(prompt, "instalado");
+});
+
+
+// ---------------------------------------------------------------------------
+// 10. Architect prompt contract regression: question menu rule
+// ---------------------------------------------------------------------------
+
+function assertPromptIncludes(prompt, pattern, message) {
+  assert.match(prompt, pattern, message);
+}
+
+function assertMenuRulePresent(prompt, where) {
+  assertPromptIncludes(prompt, /OpenCode `question` tool/, `${where}: las preguntas se hacen con el menú de OpenCode`);
+  assertPromptIncludes(prompt, /every question/i, `${where}: la regla cubre toda pregunta al usuario`);
+  assertPromptIncludes(prompt, /free-form answer/, `${where}: el menú ofrece respuesta libre y no limita la respuesta`);
+  assertPromptIncludes(prompt, /one call/i, `${where}: las preguntas de una ronda se preguntan en una sola llamada`);
+  assertPromptIncludes(prompt, /does not add intermediate approvals to the loop/, `${where}: la regla no añade aprobaciones intermedias`);
+}
+
+function assertOldDiscoveryInstructionAbsent(prompt, where) {
+  assert.ok(!prompt.includes("NOT the `question` tool"), `${where}: la instrucción antigua "NOT the question tool" debe haber desaparecido`);
+  assert.ok(!prompt.includes("List questions with numbered items"), `${where}: "List questions with numbered items" debe haber desaparecido`);
+  assert.match(prompt, /Never present a question as a numbered list/i, `${where}: prohíbe presentar preguntas como lista numerada`);
+  assert.ok(!/natural conversation/i.test(prompt), `${where}: no debe quedar la instrucción antigua de "natural conversation"`);
+}
+
+test("architect source prompt: question menu rule replaces discovery-questions bullet", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT);
+  assertMenuRulePresent(prompt, "fuente");
+  assertOldDiscoveryInstructionAbsent(prompt, "fuente");
+});
+
+test("architect installed copy: question menu rule replaces discovery-questions bullet", () => {
+  const prompt = readArchitectPromptAt(ARCHITECT_INSTALLED_PROMPT);
+  assertMenuRulePresent(prompt, "instalado");
+  assertOldDiscoveryInstructionAbsent(prompt, "instalado");
+});
+
+const SUBAGENT_FILES = Object.freeze([
+  "developer.md",
+  "code-reviewer.md",
+  "security-reviewer.md",
+  "verifier.md",
+  "ux-designer.md",
+  "repo-scout.md",
+  "diff-summarizer.md",
+  "test-engineer.md",
+]);
+
+const SUBAGENT_DELEGATION_REGEX =
+  /report.{0,40}@architect.{0,80}OpenCode selection menu.{0,80}question.{0,40}tool.{0,40}selectable options.{0,80}Subagents cannot invoke the question tool directly/is;
+
+function assertSubagentsReportQuestionsToArchitect() {
+  for (const file of SUBAGENT_FILES) {
+    for (const dir of ["opencode/agents", ".opencode/agents"]) {
+      const path = join(process.cwd(), dir, file);
+      const content = readFileSync(path, "utf8");
+      assert.ok(
+        SUBAGENT_DELEGATION_REGEX.test(content),
+        `${dir}/${file} debe delegar preguntas al @architect mediante el menú de selección de OpenCode y declarar que el subagente no invoca la herramienta`,
+      );
+    }
+  }
+}
+
+test("subagent files: all eight report user questions to @architect via menu", () => {
+  assertSubagentsReportQuestionsToArchitect();
+});
+
+// ---------------------------------------------------------------------------
 // 10. Test-engineer test-command permission regression
 // ---------------------------------------------------------------------------
 
@@ -1121,19 +1621,20 @@ test("orchestrate: dry-run shows sequential tests before parallel reviews", () =
 });
 
 function assertPhaseOrder(plan) {
-  const phases = ["1. developer", "2. test-engineer", "3. code-reviewer + security-reviewer", "4. verifier", "5. openspec validate", "6. openspec archive"];
+  const phases = ["1. developer (sequential)", "2. test-engineer (sequential)", "3. code-reviewer ∥ security-reviewer ∥ verifier (parallel)", "4. Ledger gate", "5. Gate validation (fingerprint)", "6. openspec validate", "7. openspec archive"];
   const positions = phases.map((phase) => plan.indexOf(phase));
   assert.ok(positions.every((position) => position >= 0));
   assert.deepStrictEqual(positions, [...positions].sort((left, right) => left - right));
 }
 
-const FAKE_NPX_SCRIPT = `const { appendFileSync, existsSync, writeFileSync } = require("node:fs");
+const FAKE_NPX_SCRIPT = `const { appendFileSync, existsSync, mkdirSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const args = process.argv.slice(2);
 const eventDir = process.env.ORCHESTRATION_EVENTS;
 const record = (event) => appendFileSync(join(eventDir, "events.log"), event + "\\n");
 if (args[0] === "opencode") {
   const phase = args[args.indexOf("--agent") + 1];
+  const changeName = args[args.length - 1];
   record(phase + ":start");
   if (["code-reviewer", "security-reviewer"].includes(phase)) {
     writeFileSync(join(eventDir, phase + ".started"), "started");
@@ -1145,6 +1646,11 @@ if (args[0] === "opencode") {
     if (!markerPaths.every(existsSync)) process.exit(8);
   }
   const exitCode = process.env.FAIL_STAGE === phase ? 1 : 0;
+  if (exitCode === 0) {
+    const verdictDir = join(process.cwd(), ".opencode", "run", changeName);
+    mkdirSync(verdictDir, { recursive: true });
+    writeFileSync(join(verdictDir, phase + "-verdict.json"), JSON.stringify({ agent: phase, verdict: "PASS", findings: [], summary: "fake agent pass" }));
+  }
   record(phase + ":end:" + exitCode);
   process.exit(exitCode);
 }
@@ -1191,12 +1697,12 @@ function writePlatformOpencodeShim(shimPath) {
   }
 }
 
-function createIsolatedChange(root) {
+function createIsolatedChange(root, tasksContent = "# Tasks\n\n- [ ] Test runtime sequence\n") {
   const changeDir = join(root, "openspec", "changes", "runtime-sequencing-test");
   mkdirSync(join(changeDir, "specs", "feature"), { recursive: true });
   writeFileSync(join(changeDir, "proposal.md"), "# Proposal\n\n## Intent\n## Why\n## What Changes\n");
   writeFileSync(join(changeDir, "design.md"), "# Design\n\n## status\n## executive_summary\n## artifacts\n## risks\n## next_recommended\n");
-  writeFileSync(join(changeDir, "tasks.md"), "# Tasks\n\n- [ ] Test runtime sequence\n");
+  writeFileSync(join(changeDir, "tasks.md"), tasksContent);
   writeFileSync(join(changeDir, ".openspec.yaml"), "schema: spec-driven\n");
   writeFileSync(join(changeDir, "specs", "feature", "spec.md"), "# Feature\n");
 }
@@ -1208,13 +1714,14 @@ function initializeIsolatedGit(root) {
   for (const gitCommand of [init, stage, commit]) assert.strictEqual(gitCommand.status, 0, gitCommand.stderr);
 }
 
-function createIsolatedOrchestrationRepo() {
+function createIsolatedOrchestrationRepo(tasksContent) {
   const root = mkdtempSync(join(tmpdir(), "osm-orchestrate-runtime-"));
   mkdirSync(join(root, "scripts"), { recursive: true });
   mkdirSync(join(root, "bin"), { recursive: true });
   copyFileSync(join(SCRIPTS, "orchestrate.mjs"), join(root, "scripts", "orchestrate.mjs"));
+  copyFileSync(join(SCRIPTS, "lib.mjs"), join(root, "scripts", "lib.mjs"));
   copyFileSync(join(SCRIPTS, "rollback.mjs"), join(root, "scripts", "rollback.mjs"));
-  createIsolatedChange(root);
+  createIsolatedChange(root, tasksContent);
   writeFakeNpx(join(root, "bin"));
   initializeIsolatedGit(root);
   return root;
@@ -1252,6 +1759,7 @@ function assertSequentialPhasesComplete(events) {
 }
 
 function assertReviewersOverlap(events) {
+  assert.ok(runtimeEventIndex(events, "test-engineer:end:0") < runtimeEventIndex(events, "verifier:start"));
   assert.ok(runtimeEventIndex(events, "test-engineer:end:0") < runtimeEventIndex(events, "code-reviewer:start"));
   assert.ok(runtimeEventIndex(events, "test-engineer:end:0") < runtimeEventIndex(events, "security-reviewer:start"));
   assert.ok(runtimeEventIndex(events, "code-reviewer:start") < runtimeEventIndex(events, "code-reviewer:end:0"));
@@ -1261,8 +1769,10 @@ function assertReviewersOverlap(events) {
 }
 
 function assertPostReviewGates(events) {
-  assert.ok(runtimeEventIndex(events, "code-reviewer:end:0") < runtimeEventIndex(events, "verifier:start"));
-  assert.ok(runtimeEventIndex(events, "security-reviewer:end:0") < runtimeEventIndex(events, "verifier:start"));
+  assert.ok(runtimeEventIndex(events, "code-reviewer:end:0") < runtimeEventIndex(events, "validate:start"));
+  assert.ok(runtimeEventIndex(events, "security-reviewer:end:0") < runtimeEventIndex(events, "validate:start"));
+  assert.ok(runtimeEventIndex(events, "verifier:end:0") < runtimeEventIndex(events, "validate:start"));
+  // verifier runs in parallel with reviewers now
   assert.ok(runtimeEventIndex(events, "verifier:end:0") < runtimeEventIndex(events, "validate:start"));
   assert.ok(runtimeEventIndex(events, "validate:end:0") < runtimeEventIndex(events, "archive:start"));
   assert.ok(runtimeEventIndex(events, "archive:start") < runtimeEventIndex(events, "archive:end:0"));
@@ -1275,7 +1785,9 @@ function assertSuccessfulRuntimeSequence(events) {
 }
 
 function assertTestEngineerFailureStopsPipeline(events) {
-  assert.strictEqual(events.filter((event) => event === "test-engineer:end:1").length, 3);
+  // Transport failure retries exactly once (spec: "transport failure retries
+  // once") => 1 initial attempt + 1 retry = 2 failing invocations.
+  assert.strictEqual(events.filter((event) => event === "test-engineer:end:1").length, 2);
   assert.ok(!events.some((event) => /^(code-reviewer|security-reviewer|verifier|validate|archive):/.test(event)));
 }
 
@@ -1285,6 +1797,35 @@ integrationTest("orchestrate: runtime phases wait for completion and reviewers o
     const orchestration = runIsolatedOrchestration(isolatedRoot);
     assert.strictEqual(orchestration.status, 0, orchestration.stderr);
     assertSuccessfulRuntimeSequence(readOrchestrationEvents(isolatedRoot));
+  } finally {
+    rmSync(isolatedRoot, { recursive: true, force: true });
+  }
+});
+
+function assertTestEngineerSkipped(events) {
+  assert.ok(!events.some((event) => event.startsWith("test-engineer:")), "test-engineer must be skipped");
+  assert.ok(runtimeEventIndex(events, "developer:end:0") < runtimeEventIndex(events, "code-reviewer:start"));
+  assert.ok(runtimeEventIndex(events, "verifier:end:0") < runtimeEventIndex(events, "validate:start"));
+  assert.ok(runtimeEventIndex(events, "validate:end:0") < runtimeEventIndex(events, "archive:start"));
+}
+
+integrationTest("orchestrate: standard profile skips test-engineer on full coverage", () => {
+  const fullCoverageTasks = [
+    "# Tasks",
+    "",
+    "## Coverage Map",
+    "",
+    "| Scenario | Test File | Test Case | Status |",
+    "|----------|-----------|-----------|--------|",
+    "| s1 | a.test.ts | covers s1 | covered |",
+    "| s2 | a.test.ts | covers s2 | covered |",
+    "",
+  ].join("\n");
+  const isolatedRoot = createIsolatedOrchestrationRepo(fullCoverageTasks);
+  try {
+    const orchestration = runIsolatedOrchestration(isolatedRoot);
+    assert.strictEqual(orchestration.status, 0, orchestration.stderr);
+    assertTestEngineerSkipped(readOrchestrationEvents(isolatedRoot));
   } finally {
     rmSync(isolatedRoot, { recursive: true, force: true });
   }
@@ -1359,6 +1900,209 @@ test("validateProposalSections: passes when all sections present", () => {
     assert.doesNotThrow(() => validateProposalSections(changeDir));
   } finally {
     cleanupDgChange();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 13. Correction-round governance contract regression
+//       Reads both prompt copies and both guides.
+// ---------------------------------------------------------------------------
+
+const CORRECTION_ROUND_FILES = Object.freeze([
+  join(process.cwd(), "opencode", "agents", "architect.md"),
+  join(process.cwd(), ".opencode", "agents", "architect.md"),
+  join(process.cwd(), "docs", "guides", "agent-workflow.md"),
+  join(process.cwd(), "docs", "guides", "independent-verification.md"),
+]);
+
+// The behaviour-preserving / proportional re-verification clause only appears in
+// the English sources (architect review loop 1.2 and agent-workflow guide); the
+// Spanish approval paragraph (1.1) and Spanish verification guide cover the
+// other four clauses but not this one.
+const ENGLISH_SOURCES = Object.freeze([
+  join(process.cwd(), "opencode", "agents", "architect.md"),
+  join(process.cwd(), "docs", "guides", "agent-workflow.md"),
+]);
+
+// Reviewer classification text (RF-004) only exists in the two architect.md
+// copies (Spanish approval paragraph + English review section), not in the guides.
+const ARCHITECT_PROMPT_FILES = Object.freeze([
+  join(process.cwd(), "opencode", "agents", "architect.md"),
+  join(process.cwd(), ".opencode", "agents", "architect.md"),
+]);
+
+function readCorrectionRoundFile(path) {
+  return readFileSync(path, "utf8");
+}
+
+function assertContains(text, pattern, message) {
+  assert.match(text, pattern, message);
+}
+
+function assertAbsent(text, pattern, message) {
+  assert.ok(!pattern.test(text), message);
+}
+
+function assertAcceptanceBlockingConsumption(text, where) {
+  assertContains(text, /CRITICAL/i, `${where}: CRITICAL findings consume a round`);
+  assertContains(
+    text,
+    /WARNING.{0,80}(acceptance|criterion|scenario|criterio|escenario)|(acceptance|criterion|scenario|criterio|escenario).{0,80}WARNING/i,
+    `${where}: WARNING linked to acceptance criterion or scenario`,
+  );
+  assertContains(text, /consumes a round|consumir ronda|consumen ronda/i, `${where}: blocking findings consume a round`);
+}
+
+function assertDeclaredAllowance(text, where) {
+  assertContains(text, /correction_rounds/i, `${where}: declared allowance key present`);
+  assertContains(text, /default.{0,40}(three|tres)|por defecto.{0,40}(three|tres)/i, `${where}: default of three stated`);
+  assertContains(
+    text,
+    /correction allowance|allowance de correcciones/i,
+    `${where}: described as a correction allowance`,
+  );
+}
+
+function assertNonConvergenceStop(text, where) {
+  assertContains(
+    text,
+    /resolved finding|hallazgo.{0,40}resuelto|reaparece|returns without new evidence|sin evidencia nueva/i,
+    `${where}: non-convergence stop present`,
+  );
+  assertContains(text, /ledger/i, `${where}: ledger reported on stop`);
+}
+
+function assertProportionalSourceAgentAndChecks(text, where) {
+  assertContains(
+    text,
+    /source agent|agente origen|source.{0,40}confirm|origen.{0,40}confirm/i,
+    `${where}: source agent confirms closure`,
+  );
+  assertContains(
+    text,
+    /affected checks|comprobaciones.{0,40}afectadas|re-run|re.ejecut/i,
+    `${where}: affected checks re-run`,
+  );
+}
+
+function assertProportionalCorrectionPathAndRestart(text, where) {
+  assertContains(
+    text,
+    /behaviour-preserving|comportamiento.{0,40}preservad|comentarios|documentation|documentación|ledger evidence|evidencia.{0,30}ledger/i,
+    `${where}: behaviour-preserving correction path`,
+  );
+  assertContains(
+    text,
+    /changes behaviour|changes tests|changes specifications|cambia.{0,40}comportam|pruebas|especificaciones/i,
+    `${where}: behaviour-changing correction restarts full sequence`,
+  );
+}
+
+function assertDeveloperReviewerDisagreement(text, where) {
+  assertContains(
+    text,
+    /cannot agree on the same finding|developer y un revisor no se ponen de acuerdo/i,
+    `${where}: developer-reviewer disagreement stops and reports to user`,
+  );
+}
+
+function assertReviewerClassification(text, where) {
+  assertContains(text, /declares whether it is linked to an acceptance criterion|declara si está ligado a un criterio o escenario/i, `${where}: reviewer declares classification linked to acceptance`);
+  assertContains(text, /MUST NOT change that classification without new evidence|no puede cambiar esa clasificación sin evidencia nueva/i, `${where}: architect cannot change classification without evidence`);
+  assertContains(text, /reviewer that insists without new evidence triggers|revisor que insista sin evidencia nueva dispara/i, `${where}: reviewer insisting triggers non-convergence stop`);
+}
+
+function assertAgentRetryDistinction(text, where) {
+  assertContains(
+    text,
+    /agent-retry limit|límite de reintentos|reintentos del orquestador|MAX_RETRIES|orchestrator/i,
+    `${where}: distinction from agent retry limit stated`,
+  );
+}
+
+function assertNonBlockingFinding(text, where) {
+  assertContains(text, /SUGGESTION/i, `${where}: SUGGESTION findings are non-blocking`);
+  assertContains(text, /never consume|no impide/i, `${where}: non-blocking findings never consume a round`);
+  assertContains(text, /disposición|disposition/i, `${where}: non-blocking findings recorded with disposition`);
+}
+
+function assertRetiredWordingAbsent(text, where) {
+  assertAbsent(text, /maximum of three/i, `${where}: "maximum of three" must be gone`);
+  assertAbsent(text, /after three correction rounds/i, `${where}: "after three correction rounds" must be gone`);
+  assertAbsent(
+    text,
+    /at most one correction attempt/i,
+    `${where}: "at most one correction attempt" must be gone`,
+  );
+  assertAbsent(text, /como máximo tres/i, `${where}: "como máximo tres" must be gone`);
+  assertAbsent(
+    text,
+    /at most three correction rounds/i,
+    `${where}: "at most three correction rounds" must be gone`,
+  );
+}
+
+test("correction-round governance: acceptance-blocking consumption rule present in all four sources", () => {
+  for (const path of CORRECTION_ROUND_FILES) {
+    const text = readCorrectionRoundFile(path);
+    assertAcceptanceBlockingConsumption(text, path);
+  }
+});
+
+test("correction-round governance: declared allowance with default of three present in all four sources", () => {
+  for (const path of CORRECTION_ROUND_FILES) {
+    const text = readCorrectionRoundFile(path);
+    assertDeclaredAllowance(text, path);
+  }
+});
+
+test("correction-round governance: non-convergence stop present in all four sources", () => {
+  for (const path of CORRECTION_ROUND_FILES) {
+    const text = readCorrectionRoundFile(path);
+    assertNonConvergenceStop(text, path);
+  }
+});
+
+test("correction-round governance: proportional re-verification present in the English sources", () => {
+  for (const path of ENGLISH_SOURCES) {
+    const text = readCorrectionRoundFile(path);
+    assertProportionalSourceAgentAndChecks(text, path);
+    assertProportionalCorrectionPathAndRestart(text, path);
+  }
+});
+
+test("correction-round governance: agent-retry distinction stated in all four sources", () => {
+  for (const path of CORRECTION_ROUND_FILES) {
+    const text = readCorrectionRoundFile(path);
+    assertAgentRetryDistinction(text, path);
+  }
+});
+
+test("correction-round governance: retired wording absent from all four sources", () => {
+  for (const path of CORRECTION_ROUND_FILES) {
+    const text = readCorrectionRoundFile(path);
+    assertRetiredWordingAbsent(text, path);
+  }
+});
+
+test("correction-round governance: non-blocking findings do not consume a round in all four sources", () => {
+  for (const path of CORRECTION_ROUND_FILES) {
+    const text = readCorrectionRoundFile(path);
+    assertNonBlockingFinding(text, path);
+  }
+});
+
+test("correction-round governance: developer-reviewer disagreement stops without new bundle in all four sources", () => {
+  for (const path of CORRECTION_ROUND_FILES) {
+    const text = readCorrectionRoundFile(path);
+    assertDeveloperReviewerDisagreement(text, path);
+  }
+});
+
+test("correction-round governance: reviewer classification stands without new evidence in both architect copies", () => {
+  for (const path of ARCHITECT_PROMPT_FILES) {
+    const text = readCorrectionRoundFile(path);
+    assertReviewerClassification(text, path);
   }
 });
 

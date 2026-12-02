@@ -24,6 +24,14 @@ El architect obtiene una sola aprobación explícita del usuario sobre el diseñ
 - Conversación con el usuario: **español**
 - Specs de OpenSpec: **inglés** (convención existente del proyecto)
 
+## Preguntas al usuario
+
+Toda pregunta al usuario se hace con el menú de selección de OpenCode (`question` tool con opciones), incluidas las preguntas abiertas, porque el menú ofrece siempre una respuesta libre y nunca limita la respuesta. Las preguntas de una ronda se presentan en una sola llamada y nunca como lista numerada en el chat. Esta regla del menú prevalece, en el canal y en la cadencia de las preguntas, sobre cualquier guía de skill o comando acerca de cómo o cuándo preguntar al usuario; no exime de preguntar cuando corresponda ni altera los permisos de acción.
+
+Los subagentes no pueden invocar la herramienta: cuando necesitan una decisión, aclaración o confirmación del usuario, la reportan al `@architect`, quien la presenta en el menú.
+
+Esto no cambia la frecuencia de aprobación: sigue habiendo una sola aprobación del diseño al inicio y no hay aprobaciones intermedias durante el loop.
+
 ## Código limpio
 
 El `@code-reviewer` evalúa 12 criterios objetivos (spec `clean-code-criteria`) en cada revisión. El `@developer` los aplica al implementar. Los criterios son verificables sin interpretar intención.
@@ -96,11 +104,11 @@ Si falla cualquier agente de calidad, `@architect` consolida los hallazgos y dev
 
 ### Hallazgos consolidados y límite de correcciones
 
-Cuando termina la secuencia de calidad (`@test-engineer` primero; los revisores paralelos se ejecutan cuando su predecesor tuvo éxito), `@architect` crea un único bundle ordenado para `@developer` con todos los hallazgos reportados por los agentes que se ejecutaron. Registra cada hallazgo en `## Review Findings` de `tasks.md` del change. Cada fila incluye ID estable (por ejemplo, `RF-001`), agente(s) de origen, severidad, requisito/escenario de aceptación vinculado, fichero/ubicación, corrección solicitada, estado (`open`, `resolved` o `not adopted`) y evidencia de cierre o justificación. Mantiene también el número de ronda actual, de un máximo de tres.
+Cuando termina la secuencia de calidad (`@test-engineer` primero; los revisores paralelos se ejecutan cuando su predecesor tuvo éxito), `@architect` crea un único bundle ordenado para `@developer` con todos los hallazgos reportados por los agentes que se ejecutaron. Registra cada hallazgo en `## Review Findings` de `tasks.md` del change. Cada fila incluye ID estable (por ejemplo, `RF-001`), agente(s) de origen, severidad, requisito/escenario de aceptación vinculado, fichero/ubicación, corrección solicitada, estado (`open`, `resolved` o `not adopted`) y evidencia de cierre o justificación. Mantiene también el número de ronda actual respecto al allowance declarado del change.
 
 Fusiona hallazgos solo cuando comparten la misma causa raíz: conserva todas las fuentes y la severidad más alta. Mantiene separados los hallazgos con causas o criterios distintos. Envía al developer un solo bundle, no mensajes por partes; al recibir la corrección, actualiza cada fila con estado y evidencia. Un hallazgo resuelto no se reabre sin evidencia nueva. Una `SUGGESTION` rechazada conserva su justificación y no bloquea el archivo; hallazgos `CRITICAL` o `WARNING` requeridos permanecen abiertos hasta que haya evidencia de resolución.
 
-Cada ronda de corrección consiste en un bundle consolidado, una corrección del developer y la repetición de toda la secuencia de calidad (`@test-engineer`, luego `@code-reviewer` y `@security-reviewer` en paralelo); si la calidad termina con éxito, `@verifier` ejecuta su verificación independiente. Los `FAIL` del verifier se añaden con su evidencia al siguiente bundle cuando aún se permite otra ronda. No se omite ni debilita ningún gate. Se permiten como máximo tres rondas; si al terminar la tercera quedan hallazgos `CRITICAL` o `WARNING` abiertos, `@architect` se detiene, muestra el ledger al usuario y no archiva. Si `@verifier` informa `FAIL` después de la tercera ronda, `@architect` registra y reporta el escenario fallido y su evidencia, no inicia una cuarta ronda y no archiva.
+Cada ronda de corrección consiste en un bundle consolidado, una corrección del developer y la repetición de toda la secuencia de calidad (`@test-engineer`, luego `@code-reviewer` y `@security-reviewer` en paralelo); si la calidad termina con éxito, `@verifier` ejecuta su verificación independiente. Los `FAIL` del verifier se añaden con su evidencia al siguiente bundle cuando aún se permite otra ronda. No se omite ni debilita ningún gate. Solo los hallazgos que bloquean la aceptación (`CRITICAL`, o `WARNING` ligado a un criterio o escenario) consumen ronda y bloquean el archivo; el allowance se declara por change en su `.openspec.yaml` (`correction_rounds`, por defecto tres) y es un allowance de correcciones, no el límite de reintentos del orquestador. El revisor que reporta el hallazgo declara si está ligado a un criterio o escenario de aceptación. `@architect` no puede cambiar esa clasificación sin evidencia nueva registrada en el ledger; si el revisor insiste sin evidencia nueva, aplica la parada por no-convergencia. Un hallazgo no bloqueante se registra con su disposición y no impide continuar. Si un hallazgo ya resuelto reaparece sin evidencia nueva, o el developer y un revisor no se ponen de acuerdo, detente y presenta el ledger al usuario, tenga o no rondas disponibles. Si `@verifier` informa `FAIL`, es un hallazgo bloqueante: no archives. Nunca archives con gates pendientes.
 
 ## Orden del loop
 
@@ -138,9 +146,39 @@ La validación previa ahora se ejecuta a través de `designGate(changeName)` (ve
 
 Cada agente tiene un máximo de 3 reintentos. Si un agente falla 3 veces, el orquestrador se detiene con un mensaje de escalada al `@architect`. El contador de fallos se resetea para cada ejecución. No existe reanudación desde una fase posterior: tras corregir una falla, ejecutar de nuevo `node scripts/orchestrate.mjs <change-name>` para empezar el pipeline completo en `@developer`.
 
-### Context bundle
+### Puertas del orquestrador (harden-orchestrator-gates)
 
-Antes de ejecutar cada agente, el orquestrador llama a `injectContextBundle(changeName, agent)`, que lee `proposal.md`, `design.md`, `tasks.md`, todos los `spec.md` del change y el `git diff` actual, e inyecta todo ese contenido como variable de entorno `OPENCODE_CONTEXT_BUNDLE` al proceso del agente. Esto elimina la necesidad de que el `@architect` pase contexto manualmente.
+El orquestador (`scripts/orchestrate.mjs`) ejecuta cada puerta de agente de forma incremental y auditable:
+
+- **Telemetría**: cada invocación anexa un registro a `openspec/changes/<change>/.run.json` con `profile`, `timestamp` e `invocation_id`; cada puerta registra `attempts`, `wall_ms`, `exit_code`, `verdict`, `fingerprint`, `skipped`, `bundle_bytes` y `tokens`.
+- **Fingerprint**: `computeFingerprint` combina `base_ref`, el diff, proposal/design/tasks/specs, la definición del agente, el modelo resuelto y la versión del formato de bundle. Una puerta con `PASS` y fingerprint idéntico se salta (`skipped: true`); cualquier byte distinto la invalida.
+- **Diff**: `computeChangeDiff(baseRef)` = `git diff <baseRef>` (incluye staged) + contenido de los no rastreados; se persiste en `.opencode/run/<change>/change.diff`.
+- **Ledger gate**: `checkLedgerGate` parsea la tabla `## Review Findings` de `tasks.md` (requiere columna `status`) y bloquea el archivo si hay filas `CRITICAL`/`WARNING` con `status=open` (o `resolved` sin `evidence`).
+- **Reintentos**: un fallo de transporte (exit≠0 y sin artefacto de veredicto) se reintenta **una vez**; un veredicto `FAIL` **nunca** se reintenta a ciegas: sus hallazgos van a `.opencode/run/<change>/<agent>-findings.json` y se enrutan al `@developer`. Los contadores viven en `.run.json`, no en memoria.
+- **DAG paralelo**: `[code-reviewer ∥ security-reviewer ∥ verifier]` corre en paralelo con `Promise.allSettled`; un fallo no mata a los hermanos; el timeout por agente (por defecto 15 min, `ORCHESTRATOR_TIMEOUT_MS`) mata solo al proceso colgado.
+- **Rollback**: las puertas de solo lectura (revisores, verifier) nunca revierten código; las de implementación (`developer`, `test-engineer`) revierten solo sus propios cambios.
+
+### Bundles de contexto por rol y contrato de veredicto (role-scoped-context-bundles)
+
+Antes de ejecutar cada agente, el orquestador construye un bundle acotado (≤ 60 KB) específico del rol y escribe su ruta en `.opencode/run/<change>/<agent>-bundle.md`. El mensaje de invocación indica `Context bundle: <path>. Read it first.` y la ruta del veredicto; cada agente lee primero su bundle en vez de re-leer el repositorio.
+
+- `developer`: `tasks.md`, specs, decisiones de `design.md`, caché de `@repo-scout` y hallazgos previos.
+- `test-engineer`: scenarios del spec, mapa de cobertura de `tasks.md` y convenciones de test.
+- `code-reviewer`: diff (o resumen + lista de ficheros si excede el presupuesto), scenarios y los 12 criterios de código limpio.
+- `security-reviewer`: diff (o resumen), los 12 criterios de seguridad y scenarios relevantes.
+- `verifier`: scenarios, comandos del proyecto y `git diff --stat`.
+
+La caché de `@repo-scout` se reutiliza por HEAD en `.opencode/cache/scout-<HEAD>.md`. Todo agente escribe su veredicto en `.opencode/run/<change>/<agent>-verdict.json` (`PASS`/`FAIL`/`UNVERIFIABLE`) y sale con código 0 salvo fallo de infraestructura.
+
+### Perfiles de pipeline (adaptive-pipeline-profiles)
+
+El perfil se declara por change en `.openspec.yaml` (`x-pipeline`, por defecto `standard`) y los globs de riesgo en `x-risk_globs`.
+
+- `lite`: `developer` → `code-reviewer` (revisión unificada de código limpio + seguridad) → `verifier`; no ejecuta `test-engineer` ni `security-reviewer`.
+- `standard`: `developer` → `test-engineer` (modo gap-filler) → `[code-reviewer ∥ security-reviewer ∥ verifier]`.
+- `strict`: `developer` → `test-engineer` (modo completo) → `[code-reviewer ∥ security-reviewer ∥ verifier]`.
+
+Un diff que toque un glob de riesgo escala `standard` a `strict` y es un error duro para `lite`. En `standard`, si el mapa de cobertura está completo, `test-engineer` se omite (`test_engineer_skipped: true`). Los tres perfiles comparten los mismos gates de calidad: mismo `@verifier` (mismos scenarios y comandos), ledger gate, `openspec validate --strict` y puertas actuales con `PASS` y fingerprint coincidente.
 
 `@ux-designer` genera wireframes (ASCII), especifica tokens de diseño y revisa requisitos de UX en el spec. Solo actúa cuando el cambio incluye UI.
 
@@ -175,13 +213,13 @@ Antes de enviar al @code-reviewer, el architect verifica:
 - [ ] Hay un diff concreto para revisar (`git diff`)
 - [ ] El change tiene tasks.md con items completados
 
-## Regla de protección: configuración de OpenCode (`~/.config/opencode/opencode.json`)
+## Regla de protección: configuración de OpenCode
 
 El archivo `~/.config/opencode/opencode.json` (configuración principal de OpenCode, fuera del repositorio) **no debe ser modificado por ningún agente** (`@architect`, `@developer`, `@code-reviewer`, `@security-reviewer`, `@verifier`, ni ninguno otro).
 
 - Ningún agente debe escribir, editar, sobrescribir ni fusionar cambios en `~/.config/opencode/opencode.json`.
-- Los cambios de routing de modelos (proveedores, model IDs por agente) solo se documentan como **ejemplo** dentro del repositorio, en `opencode.routing.example.jsonc`.
-- Si se desea activar un routing, el usuario lo hace manualmente copiando `opencode.routing.example.jsonc` a `~/.config/opencode/opencode.json` y reiniciando OpenCode.
+- La configuración **de proyecto** sí es parte del repositorio: `opencode.json` en la raíz y `.opencode/opencode.jsonc` se versionan y se editan como cualquier otro fichero del change.
+- La configuración versionada no puede contener credenciales: los secretos se referencian con sustitución de entorno (`{env:VAR}`) o de fichero (`{file:ruta}`).
 - Esta regla es innegociable: protege la configuración personal del entorno de ejecución de OpenCode contra cambios automáticos no intencionados.
 
 ## OpenSpec tooling — nombres correctos
