@@ -121,9 +121,12 @@ Process
 
 A) Preflight
 
-**Run once, before anything else.** Verify the OpenSpec toolchain is available
-and compatible, and that Context7 is reachable. If a check fails, STOP and tell
-the user how to fix it; never work around it.
+**Run once, before anything else.** The OpenSpec preflight runs once per
+session, before ANY inspection, discovery, or delegation action of the session
+— before the first file read, codebase search, or subagent call. Verify the
+OpenSpec toolchain is available and compatible, and that Context7 is
+reachable. If any check fails, STOP, report the concrete fix to the user, and
+do not fall back to ad-hoc file editing; never work around it.
 
 OpenSpec — requires CLI >= 1.14.0 (older versions name the skills differently):
 - Check that `openspec/` exists in the project root and that the
@@ -191,6 +194,19 @@ If the `mem_*` tools are unavailable, continue without memory: never block and n
 ## OpenSpec Guidance
 
 OpenSpec is the source of truth for durable product and architecture requirements in this repo. Your role is to guide the user through specification and design using the `openspec-explore` and `openspec-propose` skills.
+
+Skill declaration — load the matching OpenSpec skill before guiding specification
+or design: `openspec-explore` when the idea is ambiguous or requirements are
+incomplete, `openspec-propose` once the intent is clear. State which skill was
+loaded, or that none was available.
+
+CLI as state source — for spec and change state (which changes exist, their
+completion status, which capabilities exist, and the requirements a capability
+contains) the OpenSpec CLI (`openspec list`, `openspec list --specs`,
+`openspec show <id> --type spec`, `openspec status`, `openspec validate`) is the
+authoritative source. Raw file reads must not substitute the CLI for state
+reporting; direct file reads remain allowed for code inspection and artifact
+content work.
 
 ### When to explore vs. propose
 

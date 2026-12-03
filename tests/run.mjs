@@ -2106,6 +2106,211 @@ test("correction-round governance: reviewer classification stands without new ev
   }
 });
 
+// Applies a list of { pattern, message } checks to both architect prompt
+// copies, prefixing every failure message with the offending file path so a
+// failing assertion still identifies which copy broke the contract.
+function assertPromptCopiesContain(scope, checks) {
+  for (const path of ARCHITECT_PROMPT_FILES) {
+    const text = readCorrectionRoundFile(path);
+    for (const { pattern, message } of checks) {
+      assertContains(text, pattern, `${scope} — ${path}: ${message}`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 13.5. Architect prompt contract regression: architect-openspec-first
+//       Hardened OpenSpec-first rules in both prompt copies.
+// ---------------------------------------------------------------------------
+
+function assertFrontmatterPermissionsUnchanged(prompt, where) {
+  const frontmatter = extractFrontmatter(prompt);
+  assert.strictEqual(
+    countOccurrences(frontmatter, /^permissions:\s*$/m),
+    1,
+    `${where}: frontmatter must declare exactly one permissions block`,
+  );
+  assert.ok(
+    /action: edit\s+resource: "\*"\s+effect: deny/.test(frontmatter),
+    `${where}: frontmatter must deny edit on resource: "*"`,
+  );
+  assert.ok(
+    /action: edit\s+resource: "openspec\/\*\*"\s+effect: allow/.test(frontmatter),
+    `${where}: frontmatter must allow edit on openspec/**`,
+  );
+}
+
+test("architect-openspec-first: preflight-before-inspection clause in both prompt copies", () => {
+  assertPromptCopiesContain("preflight-before-inspection", [
+    {
+      pattern: /before ANY inspection, discovery, or delegation action/,
+      message: "preflight must run before any inspection, discovery, or delegation",
+    },
+  ]);
+});
+
+test("architect-openspec-first: skill-declaration clause in both prompt copies", () => {
+  assertPromptCopiesContain("skill-declaration", [
+    {
+      pattern: /loaded, or that none was available/i,
+      message: "architect must declare the loaded OpenSpec skill or that none was available",
+    },
+  ]);
+});
+
+test("architect-openspec-first: CLI-as-state-source clause in both prompt copies", () => {
+  assertPromptCopiesContain("CLI-as-state-source", [
+    {
+      pattern: /OpenSpec CLI.{0,200}?authoritative source/s,
+      message: "OpenSpec CLI must be the authoritative source of spec and change state",
+    },
+    {
+      pattern: /Raw file reads must not substitute the CLI for state/,
+      message: "raw reads only remain allowed for content work, never for state reporting",
+    },
+  ]);
+});
+
+test("architect-openspec-first: frontmatter permission blocks unchanged in both prompt copies", () => {
+  for (const path of ARCHITECT_PROMPT_FILES) {
+    const text = readCorrectionRoundFile(path);
+    assertNoBodyPermissions(text, path);
+    assertFrontmatterPermissionsUnchanged(text, path);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 13.6. Architect prompt contract regression: preflight stop, skill selection
+//       and content-work allowance (scenarios 2, 3 and 6)
+// ---------------------------------------------------------------------------
+
+test("architect-openspec-first: preflight failure stops the workflow in both prompt copies", () => {
+  assertPromptCopiesContain("preflight failure stops workflow", [
+    {
+      pattern: /STOP, report the concrete fix/,
+      message: "preflight failure requires stopping and reporting the concrete fix",
+    },
+    {
+      pattern: /do not fall back to ad-hoc file editing/,
+      message: "preflight failure must not be worked around with ad-hoc edits",
+    },
+  ]);
+});
+
+test("architect-openspec-first: matching skill loaded before guiding in both prompt copies", () => {
+  assertPromptCopiesContain("matching skill loaded before guiding", [
+    {
+      pattern: /openspec-explore/,
+      message: "names openspec-explore for ambiguous or incomplete requirements",
+    },
+    {
+      pattern: /openspec-propose/,
+      message: "names openspec-propose once the intent is clear",
+    },
+    {
+      pattern: /before guiding specification\s+or design/,
+      message: "skill must be loaded before guiding specification or design",
+    },
+  ]);
+});
+
+test("architect-openspec-first: direct file reads remain allowed for content work in both prompt copies", () => {
+  assertPromptCopiesContain("direct file reads allowed", [
+    {
+      pattern: /direct file reads remain allowed/,
+      message: "direct reads remain allowed for code inspection and artifact content work",
+    },
+  ]);
+});
+
+// ---------------------------------------------------------------------------
+// 13.7. AGENTS.md documentation regression
+//       The OpenSpec-first rules must be documented in AGENTS.md
+// ---------------------------------------------------------------------------
+
+const AGENTS_MD = join(process.cwd(), "AGENTS.md");
+const AGENTS_OPEN_SPEC_FIRST_HEADING = "## OpenSpec primero en cada sesión";
+
+function assertAgentsMdOpenSpecFirst(text, where) {
+  assert.strictEqual(
+    countOccurrences(text, AGENTS_OPEN_SPEC_FIRST_HEADING),
+    1,
+    `${where}: the "## OpenSpec primero en cada sesión" heading must appear exactly once`,
+  );
+  assertContains(
+    text,
+    /preflight de OpenSpec una vez|antes de la primera inspecci/,
+    `${where}: documents the preflight-before-any-action rule`,
+  );
+  assertContains(
+    text,
+    /declara qué habilidad cargó|ninguna estaba disponible/,
+    `${where}: documents the skill-declaration rule`,
+  );
+  assertContains(
+    text,
+    /CLI de OpenSpec|openspec list|openspec show/,
+    `${where}: documents the CLI-as-state-source rule`,
+  );
+}
+
+test("AGENTS.md: OpenSpec primero en cada sesión section present exactly once", () => {
+  const text = readFileSync(AGENTS_MD, "utf8");
+  assertAgentsMdOpenSpecFirst(text, AGENTS_MD);
+});
+
+// ---------------------------------------------------------------------------
+// 13.8. Docs entry regression
+//       The change entry exists with the six required sections and is linked
+//       from docs/CHANGELOG.md
+// ---------------------------------------------------------------------------
+
+const CHANGE_ENTRY = join(
+  process.cwd(),
+  "docs",
+  "changes",
+  "2026-12-03-architect-openspec-first.md",
+);
+const CHANGELOG_MD = join(process.cwd(), "docs", "CHANGELOG.md");
+
+const REQUIRED_CHANGE_SECTIONS = Object.freeze([
+  "## Contexto",
+  "## Qué cambió",
+  "## Por qué",
+  "## Cómo se usa",
+  "## Impacto / Migración",
+  "## Evidencia",
+]);
+
+function assertChangeEntryHasRequiredSections(text, where) {
+  for (const section of REQUIRED_CHANGE_SECTIONS) {
+    assert.strictEqual(
+      countOccurrences(text, section),
+      1,
+      `${where}: required section "${section}" must appear exactly once`,
+    );
+  }
+}
+
+test("docs/changes entry exists with the six required sections", () => {
+  const text = readFileSync(CHANGE_ENTRY, "utf8");
+  assertChangeEntryHasRequiredSections(text, CHANGE_ENTRY);
+});
+
+test("docs/CHANGELOG.md links the architect-openspec-first change entry", () => {
+  const changelog = readFileSync(CHANGELOG_MD, "utf8");
+  assertContains(
+    changelog,
+    /\[2026-12-03\] architect-openspec-first\*\*/,
+    "CHANGELOG.md must link the architect-openspec-first entry",
+  );
+  assertContains(
+    changelog,
+    /changes\/2026-12-03-architect-openspec-first\.md/,
+    "CHANGELOG.md must link the change entry file",
+  );
+});
+
 // ---------------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------------

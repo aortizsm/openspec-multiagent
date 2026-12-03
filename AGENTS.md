@@ -222,6 +222,14 @@ El archivo `~/.config/opencode/opencode.json` (configuración principal de OpenC
 - La configuración versionada no puede contener credenciales: los secretos se referencian con sustitución de entorno (`{env:VAR}`) o de fichero (`{file:ruta}`).
 - Esta regla es innegociable: protege la configuración personal del entorno de ejecución de OpenCode contra cambios automáticos no intencionados.
 
+## OpenSpec primero en cada sesión
+
+Antes de cualquier otra acción de la sesión, el architect ejecuta el preflight de OpenSpec una vez y antes de la primera inspección, búsqueda de código o delegación a un subagente: comprueba que el CLI esté disponible (>= 1.14.0), que `openspec/` exista y que las habilidades `openspec-explore` / `openspec-propose` carguen. Si algún check falla, se detiene, reporta la solución concreta y no edita archivos por su cuenta como alternativa.
+
+Cuando guíe especificación o diseño, el architect carga la habilidad de OpenSpec que corresponda (`openspec-explore` si la idea es ambigua o los requisitos están incompletos, `openspec-propose` cuando el intent está claro) y declara qué habilidad cargó, o que ninguna estaba disponible.
+
+El estado de cambios y specs — qué cambios existen, su estado de completado, qué capacidades existen y qué requisitos contiene cada uno — se informa siempre a partir del CLI de OpenSpec (`openspec list`, `openspec list --specs`, `openspec show <id> --type spec`, `openspec status`, `openspec validate`). Las lecturas directas de archivos nunca sustituyen al CLI para reportar estado; siguen permitidas para inspeccionar código y trabajar con el contenido de los artefactos.
+
 ## OpenSpec tooling — nombres correctos
 
 Los skills de OpenSpec usan el **CLI** (`Bash(openspec:*)`). No inventar tools MCP.
