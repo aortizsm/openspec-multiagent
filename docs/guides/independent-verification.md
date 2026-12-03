@@ -2,6 +2,8 @@
 
 Para ver el flujo completo y los límites de los nueve agentes del repositorio, consulta la [guía del workflow de agentes](agent-workflow.md).
 
+Forma parte de la [documentación del proyecto](../README.md).
+
 ## Qué es
 
 El agente `@verifier` ejecuta la verificación independiente después de la fase de calidad. Ejecuta los comandos reales del proyecto (tests, build, lint, typecheck, arranque en seco) y devuelve un reporte por escenario de la spec con veredicto `PASS`, `FAIL` o `UNVERIFIABLE`.

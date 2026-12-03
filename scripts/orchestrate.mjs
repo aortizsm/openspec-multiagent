@@ -71,7 +71,12 @@ Options:
   --dry-run          Show the execution plan without running
   --help             Show this help message
 
-Pipeline: developer → test-engineer → [code-reviewer ∥ security-reviewer ∥ verifier] → join → ledger gate → validate → archive
+Pipeline: developer → [test-engineer ∥ doc-writer] → [code-reviewer ∥ security-reviewer ∥ verifier] → join → ledger gate → validate → archive
+
+Profiles:
+  lite:          developer → code-reviewer ∥ verifier (unified clean-code + security review)
+  standard:      developer → [test-engineer ∥ doc-writer] → [code-reviewer ∥ security-reviewer ∥ verifier]
+  strict:        developer → [test-engineer ∥ doc-writer] → [code-reviewer ∥ security-reviewer ∥ verifier]
 After all pass: openspec validate <change> && openspec archive <change> --yes
 `);
 }
@@ -164,8 +169,8 @@ function loadOpenSpecConfig(changeName) {
 /** Agent DAG for each pipeline profile. */
 const PROFILE_DAGS = {
   lite: { sequential: ['developer'], parallel: ['code-reviewer', 'verifier'] },
-  standard: { sequential: ['developer', 'test-engineer'], parallel: ['code-reviewer', 'security-reviewer', 'verifier'] },
-  strict: { sequential: ['developer', 'test-engineer'], parallel: ['code-reviewer', 'security-reviewer', 'verifier'] },
+  standard: { sequential: ['developer'], concurrent: [['test-engineer', 'doc-writer']], parallel: ['code-reviewer', 'security-reviewer', 'verifier'] },
+  strict: { sequential: ['developer'], concurrent: [['test-engineer', 'doc-writer']], parallel: ['code-reviewer', 'security-reviewer', 'verifier'] },
 };
 
 /** Parse a `risk_globs` config value (JSON array or comma list), defaulting to the built-in globs. */
@@ -602,6 +607,24 @@ async function runSequentialAgentWithCheckpoint(agent, changeName, telemetryInvo
   return result;
 }
 
+/** Run a concurrent group of agents with ONE group checkpoint.
+ *
+ * D3: a single `rollback: impl checkpoint before docs-and-tests` is taken before
+ * the group starts. If any agent in the group fails, the whole group rolls back
+ * to that checkpoint (never per-agent hard resets while both write concurrently).
+ * The group re-runs after the developer fixes.
+ */
+async function runConcurrentGroupWithCheckpoint(agents, changeName, telemetryInvocation) {
+  const gateStartTime = Date.now();
+  saveImplementationCheckpoint('docs-and-tests');
+  const outcomes = await runParallelGroupNoKill(agents, changeName, telemetryInvocation);
+  const failures = outcomes.filter(o => o.transportFailure || o.verdictFailure || o.unverifiable);
+  if (failures.length > 0) {
+    rollbackImplementation('docs-and-tests');
+  }
+  return outcomes;
+}
+
 async function main() {
   const { changeName, dryRun } = parseArgs();
   validateChangeName(changeName);
@@ -661,22 +684,28 @@ async function main() {
   // DAG composition per effective profile
   const dag = PROFILE_DAGS[effectiveProfile] || PROFILE_DAGS.standard;
   let sequentialAgents = [...dag.sequential];
+  const concurrentGroups = dag.concurrent ? [...dag.concurrent] : [];
   const parallelAgents = [...dag.parallel];
 
   // Gap-filler: the standard profile omits test-engineer when the coverage map
-  // reports full coverage.
-  if (effectiveProfile === 'standard' && sequentialAgents.includes('test-engineer')) {
+  // reports full coverage. The skip removes ONLY test-engineer, never doc-writer.
+  if (effectiveProfile === 'standard' && concurrentGroups.some(group => group.includes('test-engineer'))) {
     const tasksFilePath = join(CHANGES_DIR, changeName, 'tasks.md');
     const coverage = existsSync(tasksFilePath)
       ? parseCoverageMap(readFileSync(tasksFilePath, 'utf8'))
       : { found: false, allCovered: false, covered: 0, gaps: [] };
     if (coverage.found && coverage.allCovered) {
-      sequentialAgents = sequentialAgents.filter(agent => agent !== 'test-engineer');
+      const newGroups = concurrentGroups.map(group => group.filter(agent => agent !== 'test-engineer')).filter(group => group.length > 0);
+      concurrentGroups.length = 0;
+      concurrentGroups.push(...newGroups);
       telemetryInvocation.test_engineer_skipped = true;
       telemetryInvocation.test_engineer_skip_reason = 'full_coverage';
-      console.log('⏭️  test-engineer skipped (full coverage)');
+      console.log('⏭️  test-engineer skipped (full coverage); doc-writer still runs');
     }
   }
+
+  // Flatten concurrent groups into a single ordered list for gate tracking.
+  const concurrentAgents = concurrentGroups.flat();
 
   // Run sequential agents
   for (const agent of sequentialAgents) {
@@ -694,6 +723,42 @@ async function main() {
       throw new Error(`Agent "${agent}" verdict FAIL - fix required. Restart the full pipeline with: node scripts/orchestrate.mjs ${changeName}`);
     } else if (result.unverifiable) {
       throw new Error(`Agent "${agent}" UNVERIFIABLE. Restart the full pipeline with: node scripts/orchestrate.mjs ${changeName}`);
+    }
+  }
+
+  // Run concurrent groups (one group checkpoint, one group rollback on failure).
+  // Transport failure retries the whole group once, mirroring runSequentialAgentWithCheckpoint.
+  for (const group of concurrentGroups) {
+    const groupOutcomes = await runConcurrentGroupWithCheckpoint(group, changeName, telemetryInvocation);
+    const hasTransportFailure = groupOutcomes.some(o => o.transportFailure);
+    if (hasTransportFailure) {
+      console.log(`🔄 Retrying concurrent group [${group.join(', ')}] (transport failure)...`);
+      const retryOutcomes = await runConcurrentGroupWithCheckpoint(group, changeName, telemetryInvocation);
+      const retryFailures = retryOutcomes.filter(o => o.transportFailure || o.verdictFailure || o.unverifiable);
+      if (retryFailures.length > 0) {
+        console.error('\n❌ Concurrent group failed after retry. Consolidating findings...');
+        for (const outcome of retryOutcomes) {
+          if (outcome.verdictFailure) {
+            console.error(`  - ${outcome.agent}: ${outcome.verdict.verdict} (${outcome.verdict.findings?.length || 0} findings)`);
+          }
+        }
+        throw new Error(`Concurrent group failed after retry - fix required. Restart the full pipeline with: node scripts/orchestrate.mjs ${changeName}`);
+      }
+      // Retry succeeded: treat retry outcomes as the group result.
+      const retryGroupFailures = retryOutcomes.filter(o => o.transportFailure || o.verdictFailure || o.unverifiable);
+      if (retryGroupFailures.length === 0) continue;
+    }
+
+    const groupFailures = groupOutcomes.filter(o => o.transportFailure || o.verdictFailure || o.unverifiable);
+    if (groupFailures.length > 0) {
+      // Consolidate findings from all (including successful ones)
+      console.error('\n❌ Concurrent group had failures. Consolidating findings...');
+      for (const outcome of groupOutcomes) {
+        if (outcome.verdictFailure) {
+          console.error(`  - ${outcome.agent}: ${outcome.verdict.verdict} (${outcome.verdict.findings?.length || 0} findings)`);
+        }
+      }
+      throw new Error(`Concurrent group failed - fix required. Restart the full pipeline with: node scripts/orchestrate.mjs ${changeName}`);
     }
   }
 
@@ -729,7 +794,7 @@ async function main() {
   console.log('✅ Ledger gate passed');
 
   // Validate all gates current PASS
-  const requiredGates = [...sequentialAgents, ...parallelAgents];
+  const requiredGates = [...sequentialAgents, ...concurrentAgents, ...parallelAgents];
   const currentFingerprints = {};
   for (const agent of requiredGates) {
     currentFingerprints[agent] = await computeGateFingerprint(changeName, agent);
@@ -757,10 +822,16 @@ function runDryRun(changeName) {
   dag.sequential.forEach((agent, index) => {
     console.log(`  ${index + 1}. ${agent} (sequential)`);
   });
+  let step = dag.sequential.length + 1;
+  if (dag.concurrent) {
+    dag.concurrent.forEach((group, gi) => {
+      console.log(`  ${step}. [${group.join(' ∥ ')}] (concurrent group ${gi + 1})`);
+      step += 1;
+    });
+  }
   const parallelLabel = profile === 'lite'
     ? 'code-reviewer (unified clean-code + security)'
     : dag.parallel.join(' ∥ ');
-  const step = dag.sequential.length + 1;
   console.log(`  ${step}. ${parallelLabel} (parallel)`);
   console.log(`  ${step + 1}. Ledger gate`);
   console.log(`  ${step + 2}. Gate validation (fingerprint)`);

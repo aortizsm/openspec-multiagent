@@ -1,0 +1,149 @@
+# Flujo multiagente (multiagent-workflow)
+
+Define cómo trabaja el equipo de agentes sobre un change de OpenSpec, desde el diseño y la aprobación única hasta la verificación y el archivado.
+
+Forma parte de la [documentación del proyecto](../README.md).
+
+## Qué hace la capacidad
+
+Define cómo trabaja el equipo de agentes sobre un change de OpenSpec: el `@architect` prepara el diseño, el usuario lo aprueba **una sola vez**, y después la implementación atraviesa fases de calidad y verificación antes del archivado. El bucle estándar es:
+
+```text
+@developer → [@test-engineer ∥ @doc-writer] → [@code-reviewer ∥ @security-reviewer ∥ @verifier] → archive
+```
+
+Los ocho roles del flujo son:
+
+| Agente | Papel |
+|---|---|
+| `@architect` | Prepara proposal/design/tasks, pide la aprobación única, consolida hallazgos, valida y archiva. |
+| `@ux-designer` | Solo si hay UI/UX; wireframes ASCII y tokens antes de implementar. |
+| `@developer` | Implementa el change, aplica test-first cuando aporta y refina código limpio. |
+| `@test-engineer` | Cubre escenarios de la spec que falten, en paralelo con `@doc-writer`. |
+| `@doc-writer` | Escribe solo `docs/**`: guías, referencia de comandos y diagramas Mermaid. |
+| `@code-reviewer` | Revisa corrección y mantenibilidad con severidades. |
+| `@security-reviewer` | Evalúa los 12 criterios de seguridad. |
+| `@verifier` | Ejecuta los comandos reales y da veredicto por escenario. |
+
+Además existen dos agentes de apoyo opcionales, `@repo-scout` y `@diff-summarizer`, que no son fases obligatorias ni sustituyen ningún gate.
+
+## Comandos y opciones con ejemplos reales
+
+### Crear y preparar el change
+
+```bash
+openspec new change mi-change
+openspec show mi-change
+openspec list
+```
+
+El `@architect` completa `proposal.md`, `design.md` y `tasks.md` bajo `openspec/changes/mi-change/`. El diseño debe contener `status`, `executive_summary`, `artifacts`, `risks` y `next_recommended`; el proposal debe contener `## Intent`, `## Why` y `## What Changes`. Si falta algo, no se delega.
+
+### Aprobar el diseño
+
+El `@architect` presenta el diseño con el menú de selección de OpenCode. Cualquier respuesta de aprobación ("sí", "adelante", "hazlo" o la opción del menú) vale; no hay que escribir una palabra concreta. Tras esa aprobación no hay aprobaciones intermedias.
+
+### Ejecutar el loop completo
+
+```bash
+node scripts/orchestrate.mjs mi-change
+node scripts/orchestrate.mjs mi-change --dry-run
+```
+
+`--dry-run` imprime el plan del perfil declarado sin ejecutar agentes. `--help` muestra la ayuda. La opción antigua `--from` se rechaza con error: toda ejecución empieza en `@developer`.
+
+### Validar y archivar
+
+```bash
+openspec validate mi-change --strict
+openspec archive mi-change --yes
+```
+
+Solo el `@architect` archiva, y solo cuando los gates de calidad, verificación y validación están en verde.
+
+## Aprobación única, rondas de corrección y artefactos
+
+- **Una aprobación:** el usuario aprueba el diseño completo antes de que ejecute ningún agente. Después, el architect continúa por implementación, revisión, verificación y archivo sin pedir aprobaciones intermedias.
+- **Rondas de corrección:** tras cada fase de calidad, el architect envía a `@developer` **un único bundle consolidado** con todos los hallazgos accionables. Cada hallazgo se registra en la tabla `## Review Findings` de `tasks.md` con ID, origen, severidad, criterio/escenario vinculado, ubicación, corrección, estado (`open`, `resolved`, `not adopted`) y evidencia.
+- **Qué consume ronda:** solo bloquea la aceptación un `CRITICAL` o un `WARNING` ligado a un criterio o escenario. Un `SUGGESTION`, una corrección de documentación o ledger, o un problema previo fuera de alcance se registran con su disposición y no consumen ronda.
+- **Allowance:** se declara por change en `.openspec.yaml` con `correction_rounds` (o `x-correction_rounds`); por defecto tres. Un valor que no sea entero positivo falla cerrado antes de ejecutar ningún agente.
+- **No convergencia:** si un hallazgo resuelto reaparece sin evidencia nueva, o el developer y un revisor no se ponen de acuerdo, el ciclo se detiene y se muestra el ledger; no se archiva.
+- **Re-verificación proporcional:** una corrección que no cambia comportamiento (comentarios, documentación, evidencia del ledger) la confirma el agente de origen y se reejecutan los checks afectados; una corrección que cambia comportamiento, tests o specs reinicia la secuencia de calidad completa.
+
+### Dónde viven los artefactos
+
+| Ruta | Contenido |
+|---|---|
+| `openspec/changes/<change>/` | `proposal.md`, `design.md`, `tasks.md`, `specs/*/spec.md` y `.openspec.yaml`. |
+| `openspec/changes/<change>/.run.json` | Telemetría de cada invocación y gate. |
+| `.opencode/run/<change>/` | Bundles por rol, veredictos, hallazgos y `change.diff`. |
+| `.opencode/cache/scout-<HEAD>.md` | Caché de `@repo-scout` por HEAD. |
+| `docs/` | `CHANGELOG.md`, `changes/<fecha>-<change>.md` y `guides/<capability>.md`. |
+
+## Cómo verificar que funciona
+
+1. Comprueba que el change existe y está bien formado:
+
+```bash
+openspec validate mi-change --strict
+```
+
+Salida esperada: validación correcta y código de salida 0.
+
+2. Comprueba que los artefactos esperados existen:
+
+```bash
+ls openspec/changes/mi-change
+ls .opencode/run/mi-change
+```
+
+Deben aparecer `proposal.md`, `design.md`, `tasks.md` y `specs/`; tras una ejecución, los bundles y veredictos por agente.
+
+3. Revisa el plan de ejecución sin efectos:
+
+```bash
+node scripts/orchestrate.mjs mi-change --dry-run
+```
+
+Debe listar los agentes secuenciales, el grupo concurrente `[test-engineer ∥ doc-writer]` (en `standard`/`strict`) y el grupo paralelo de revisión y verificación.
+
+4. Ejecuta la suite del proyecto:
+
+```bash
+npm test
+```
+
+## Errores comunes y su solución
+
+| Error | Causa probable | Solución |
+|---|---|---|
+| No se delega al developer | Falta un campo obligatorio del diseño o una sección del proposal. | Completa `status`, `executive_summary`, `artifacts`, `risks`, `next_recommended`, y `## Intent`, `## Why`, `## What Changes`. |
+| `Error: --from has been removed` | Se intentó reanudar desde una fase posterior. | Ejecuta `node scripts/orchestrate.mjs mi-change` desde el principio. |
+| El archivado queda bloqueado | Hay filas `CRITICAL`/`WARNING` con `status=open` o `resolved` sin evidencia. | Corrige y actualiza el ledger de `tasks.md` con evidencia de cierre. |
+| Un revisor y el developer no convergen | Desacuerdo repetido sobre el mismo hallazgo. | El architect detiene el ciclo y presenta el ledger; no se archiva. |
+| Se agotó el allowance | Quedan hallazgos bloqueantes tras las rondas declaradas. | Detente, muestra el ledger al usuario y no archives. |
+| Un cambio de código invalida la verificación | El developer modificó código tras un reporte limpio. | Vuelve a ejecutar la secuencia de calidad completa. |
+
+## Diagrama de flujo en Mermaid
+
+```mermaid
+flowchart TD
+    A["@architect prepara proposal, design, tasks y specs"] --> B["Presenta el diseño"]
+    B --> C{"Aprobación única del usuario"}
+    C -->|"revisar o rechazar"| A
+    C -->|"aprobar"| D{"¿Hay UI/UX?"}
+    D -->|"sí"| E["@ux-designer"]
+    D -->|"no"| F["@developer implementa"]
+    E --> F
+    F --> G["[@test-engineer ∥ @doc-writer]"]
+    G --> H{"¿Ambos PASS?"}
+    H -->|"no"| I["Bundle de corrección a @developer"]
+    I --> F
+    H -->|"sí"| J["[@code-reviewer ∥ @security-reviewer ∥ @verifier]"]
+    J --> K{"¿Gates y verificación en verde?"}
+    K -->|"no"| I
+    K -->|"sí"| L["Ledger gate y openspec validate --strict"]
+    L --> M{"¿Sin hallazgos abiertos?"}
+    M -->|"no"| I
+    M -->|"sí"| N["@architect archiva el change"]
+```

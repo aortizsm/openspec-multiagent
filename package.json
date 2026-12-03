@@ -31,7 +31,10 @@
     "rollback": "node scripts/rollback.mjs rollback",
     "rollback:save": "node scripts/rollback.mjs save",
     "context-bundle": "node scripts/context-bundle.mjs",
-    "context": "node scripts/context-bundle.mjs"
+    "context": "node scripts/context-bundle.mjs",
+    "docs:commands": "node scripts/docs-commands.mjs",
+    "docs:audit": "node scripts/docs-audit.mjs",
+    "docs:index": "node scripts/docs-index.mjs"
   },
   "dependencies": {
     "@fission-ai/openspec": ">=1.14.0"

@@ -3,7 +3,7 @@
 // Run with: node tests/orchestrator-gates.test.mjs
 
 import assert from "node:assert";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -245,6 +245,29 @@ async function runTests() {
     clearTimeout(timeoutHandle);
 
     assert.strictEqual(killed, true, "Child should be killed on timeout");
+  });
+
+  // Test 7b: Group checkpoint save/rollback uses the group name "docs-and-tests"
+  await test("rollback: group checkpoint before docs-and-tests saves and resets", async () => {
+    const root = mkdtempSync(join(tmpdir(), "osm-group-"));
+    try {
+      initGit(root);
+      const save = spawnSync("node", [join(SCRIPTS, "rollback.mjs"), "save-impl", "docs-and-tests"], {
+        cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+      });
+      assert.strictEqual(save.status, 0, save.stderr);
+      // Advance HEAD with a tracked file, then roll back to the group checkpoint.
+      writeFileSync(join(root, "docs-and-tests-file.txt"), "temporary");
+      spawnSync("git", ["add", "docs-and-tests-file.txt"], { cwd: root, encoding: "utf8", stdio: "ignore" });
+      spawnSync("git", ["commit", "--allow-empty", "-m", "temp advance"], { cwd: root, encoding: "utf8", stdio: "ignore" });
+      const rollback = spawnSync("node", [join(SCRIPTS, "rollback.mjs"), "rollback-impl", "docs-and-tests"], {
+        cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+      });
+      assert.strictEqual(rollback.status, 0, rollback.stderr);
+      assert.ok(!existsSync(join(root, "docs-and-tests-file.txt")), "rollback must remove files added after the checkpoint");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   // Test 8: Telemetry records skipped gate

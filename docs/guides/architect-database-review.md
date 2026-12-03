@@ -1,5 +1,9 @@
 # Revisión de bases de datos con `@architect`
 
+Permite a `@architect` revisar tablas y registros de la base de datos del proyecto de destino.
+
+Forma parte de la [documentación del proyecto](../README.md).
+
 ## Cuándo se usa
 
 `@architect` intenta revisar una tabla cuando el usuario lo solicita explícitamente. También verifica los registros esperados cuando termina un proceso ejecutado que debería crearlos.

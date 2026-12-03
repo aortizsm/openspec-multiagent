@@ -8,9 +8,9 @@ implementation and review pipeline starts at `@developer` after design approval.
 ## Features
 
 - Spec-first: every change is grounded in an OpenSpec spec (proposal, design, tasks)
-- Structured standard loop: architect → developer → test-engineer → parallel reviews → verifier → archive
+- Structured standard loop: architect → developer → [test-engineer ∥ doc-writer] → parallel reviews → verifier → archive
 - Agents: architect, developer, code-reviewer, security-reviewer, verifier,
-  test-engineer, ux-designer, repo-scout, diff-summarizer
+  test-engineer, doc-writer, ux-designer, repo-scout, diff-summarizer
 - Setup wizard: `npx openspec-multiagent init` or `node scripts/setup.mjs`
 - Preflight checks for Node, OpenSpec CLI, Context7, and MCP servers
 
@@ -24,6 +24,7 @@ implementation and review pipeline starts at `@developer` after design approval.
 | **@security-reviewer** | Evaluates code against 12 security criteria; tags findings CRITICAL/WARNING/SUGGESTION; never modifies code. | Git read-only; `echo`, `ls`, `pwd`, `cat`, `head`, `tail`, `wc`; `grep -rn *`; `openspec show/list`; subagent `repo-scout`; skill, read, glob, grep on `*` | Edit `*`; shell `*` (denied except read-only commands listed) | Subagent |
 | **@verifier** | Independently verifies implemented changes by running real project commands; maps spec scenarios to PASS/FAIL/UNVERIFIABLE; never writes code. | Read-only shell: `echo`, `ls`, `pwd`, `cat`, `head`, `tail`, `wc`; git read-only; `openspec show/list/validate`; test commands (`npm test`, `pytest`, `go test`, etc.); build/lint/typecheck commands (`npm run build`, `tsc`, `eslint`, etc.); subagent `repo-scout`; skill, read, glob, grep on `*` | Edit `*`; shell `*` (denied except read-only commands listed; no mutations, deploys, or installs) | Subagent |
 | **@test-engineer** | Writes unit and integration tests from OpenSpec scenarios, generates mocks and fixtures, follows repo test conventions, runs the permitted test commands to validate the tests it adds, and reports the observed result. | Edit `*`; `echo`, `cat`, `ls`, `pwd`; `openspec show/list`; test commands (`npm test`, `pytest`, `cargo test`, etc.); subagent `repo-scout`, `diff-summarizer`; skill, read, glob, grep on `*` | Shell `*` (denied except read-only commands listed) | Subagent |
+| **@doc-writer** | Writes usage guides, the curated command reference, and Mermaid flow diagrams under `docs/**` for each touched capability; runs in parallel with `@test-engineer` after `@developer` in `standard` and `strict`, never in `lite`; never claims a verification result. | `docs/**` edit allow; shell `*` denied except `npm run docs:commands`, `npm run docs:audit`, `openspec show*`, `openspec list*`, `cat *`, `ls *`, `pwd`; subagent `repo-scout`; skill, read, glob, grep on `*` | Edit outside `docs/**`; shell `*` otherwise | Subagent |
 | **@ux-designer** | Reviews UI/UX requirements; generates ASCII wireframes; specifies design tokens; component specs; accessibility checks. Never modifies code. | `echo`, `cat`, `ls`, `pwd`; `openspec show/list`; subagent `repo-scout`, `diff-summarizer`; skill, read, glob, grep on `*` | Edit `*`; shell `*` (denied except read-only commands listed) | Subagent |
 | **@repo-scout** | Scans repository stack, conventions, and commands; read-only report; no files written. | `ls`; `git rev-parse`, `git ls-files`; `rg`; `cat`; read, glob, grep on `*` | Edit `*`; shell `*` (denied except read-only commands listed) | Subagent |
 | **@diff-summarizer** | Produces terse, high-signal summary of git diffs; flags risk hotspots; no fixes, no style review. | Git read-only (`status`, `diff`, `log`); read, glob, grep on `*` | Edit `*`; shell `*` (denied except read-only git commands listed) | Subagent |
@@ -41,7 +42,7 @@ flowchart LR
     B("@architect<br/>presents completed design")
     C("One user approval")
     D("@developer<br/>implements the change")
-    E("@test-engineer<br/>writes tests")
+    E("@test-engineer<br/>writes tests ∥<br/>@doc-writer<br/>writes docs")
     F("@code-reviewer<br/>reviews code")
     G("@security-reviewer<br/>reviews security")
     H("@verifier<br/>runs commands and verifies")
@@ -64,8 +65,9 @@ flowchart LR
 prompt instructs it not to implement or mutate source code, but that instruction
 is not a technical shell sandbox. Every orchestrator run starts at `@developer`;
 `@test-engineer` completes before `@code-reviewer` and `@security-reviewer` run
-in parallel. The removed `--from` option is rejected. After correcting a failed
-run, invoke `node scripts/orchestrate.mjs <change-name>` again to rerun all gates.
+in parallel. `@doc-writer` runs concurrently with `@test-engineer` after
+`@developer` in `standard` and `strict` and never in `lite`. The removed `--from`
+option is rejected. After correcting a failed run, invoke `node scripts/orchestrate.mjs <change-name>` again to rerun all gates.
 
 ## Requirements
 
@@ -190,6 +192,8 @@ Flow rules saved in Engram prevent announcement loops: execute first, announce l
 | `npx --yes --package=github:aortizsm/openspec-multiagent openspec-multiagent-install-agent-models` | Install the user-global `/agent-models` plugin; supports `--dry-run` and `--force` |
 | `npm run install-context7` | Configure only Context7 |
 | `npm run install-engram` | Install/configure Engram local memory |
+| `npm run docs:commands` | Generate the curated command reference block in `docs/reference/commands.md` from `package.json` scripts and `--help` output |
+| `npm run docs:audit` | List capabilities under `openspec/specs/` without a `docs/guides/` entry (informational, exits 0) |
 | `npm run reinstall` | Reinstall agents + MCP servers (overwrites existing) |
 | `npm run reset` | Remove all multi-agent setup (destructive, requires `--confirm`) |
 

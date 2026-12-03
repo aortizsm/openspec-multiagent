@@ -564,6 +564,15 @@ test("reset.mjs --help exits 0", () => {
   assert.ok(r.stdout.includes("reset.mjs - Remove ALL multi-agent setup"));
 });
 
+test("orchestrate.mjs --help documents the concurrent phase and all profiles", () => {
+  const r = run("orchestrate.mjs", ["--help"]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(r.stdout.includes("[test-engineer ∥ doc-writer]"), "concurrent phase marker present");
+  assert.ok(r.stdout.includes("lite:"), "lists lite profile");
+  assert.ok(r.stdout.includes("standard:"), "lists standard profile");
+  assert.ok(r.stdout.includes("strict:"), "lists strict profile");
+});
+
 test("reset.mjs --dry-run exits 0 and does not modify anything", () => {
   withTempConfigHome(() => {
     const r = run("reset.mjs", ["--dry-run"]);
@@ -1366,6 +1375,315 @@ test("test-engineer prompt: installed local copy also permits the test command f
 });
 
 // ---------------------------------------------------------------------------
+// 11.5. Doc-writer agent contract
+// ---------------------------------------------------------------------------
+
+const DOC_WRITER_SOURCE = join(process.cwd(), "opencode", "agents", "doc-writer.md");
+const DOC_WRITER_INSTALLED = join(process.cwd(), ".opencode", "agents", "doc-writer.md");
+
+function readDocWriterPrompt() {
+  return readFileSync(DOC_WRITER_SOURCE, "utf8");
+}
+
+function readInstalledDocWriterPrompt() {
+  return readFileSync(DOC_WRITER_INSTALLED, "utf8");
+}
+
+test("doc-writer agent source exists", () => {
+  assert.ok(existsSync(DOC_WRITER_SOURCE), "opencode/agents/doc-writer.md must exist");
+});
+
+test("doc-writer installed copy is byte-identical to source", () => {
+  const source = readDocWriterPrompt();
+  const installed = readInstalledDocWriterPrompt();
+  assert.strictEqual(
+    installed,
+    source,
+    "installed .opencode/agents/doc-writer.md must be byte-identical to opencode/agents/doc-writer.md"
+  );
+});
+
+function assertDocWriterWritesOnlyDocs(prompt) {
+  assert.match(prompt, /docs\/\*\*/, "doc-writer write surface must be docs/**");
+  assert.match(
+    prompt,
+    /action: edit\s+resource: "docs\/\*\*"\s+effect: allow/,
+    "doc-writer must allow edit on docs/**",
+  );
+  assert.match(
+    prompt,
+    /action: edit\s+resource: "\*"\s+effect: deny/,
+    "doc-writer must deny edit on *",
+  );
+  assert.match(
+    prompt,
+    /action: shell\s+resource: "\*"\s+effect: deny/,
+    "doc-writer shell * must be denied",
+  );
+}
+
+test("doc-writer prompt: writes only docs/**", () => {
+  assertDocWriterWritesOnlyDocs(readDocWriterPrompt());
+});
+
+test("doc-writer installed prompt: writes only docs/**", () => {
+  assertDocWriterWritesOnlyDocs(readInstalledDocWriterPrompt());
+});
+
+function assertDocWriterAllowedShell(prompt) {
+  const generators = ["npm run docs:commands*", "npm run docs:audit*", "npm run docs:index*"];
+  for (const command of generators) {
+    // Strengthening: each generator pattern must end with '*' so that an
+    // argument-less pattern (e.g. "npm run docs:commands") fails this test.
+    assert.ok(
+      command.endsWith("*"),
+      `${command} must end with '*' to permit arguments`,
+    );
+    const escaped = escapeRegExp(command);
+    const pattern = new RegExp(`action: shell\\s+resource: "${escaped}"\\s+effect: allow`);
+    assert.match(prompt, pattern, `${command} must be permitted for doc-writer`);
+  }
+  for (const command of [
+    "openspec show*",
+    "openspec list*",
+    "cat *",
+    "ls *",
+    "pwd",
+  ]) {
+    const escaped = escapeRegExp(command);
+    const pattern = new RegExp(`action: shell\\s+resource: "${escaped}"\\s+effect: allow`);
+    assert.match(prompt, pattern, `${command} must be permitted for doc-writer`);
+  }
+}
+
+test("doc-writer prompt: allowed shell commands", () => {
+  assertDocWriterAllowedShell(readDocWriterPrompt());
+});
+
+test("doc-writer prompt: repo-scout subagent permitted", () => {
+  const prompt = readDocWriterPrompt();
+  assert.match(
+    prompt,
+    /action: subagent\s+resource: "repo-scout"\s+effect: allow/,
+    "doc-writer must permit repo-scout subagent",
+  );
+});
+
+function assertDocWriterNoVerificationClaim(prompt) {
+  assert.match(
+    prompt,
+    /Pendiente de verificación independiente\./,
+    "doc-writer must leave ## Evidencia as pending independent verification",
+  );
+  assert.match(
+    prompt,
+    /MUST NOT state a verification result|no debe.*verificación|no.*reclamar.*resultado/,
+    "doc-writer must prohibit claiming verification results",
+  );
+  assert.match(
+    prompt,
+    /@architect.*@verifier|@architect.*después.*@verifier|@architect.*tras.*@verifier/,
+    "doc-writer must name @architect closing ## Evidencia after @verifier",
+  );
+}
+
+test("doc-writer prompt: no verification-claim prohibition", () => {
+  assertDocWriterNoVerificationClaim(readDocWriterPrompt());
+});
+
+test("doc-writer prompt: Mermaid convention", () => {
+  const prompt = readDocWriterPrompt();
+  assert.match(prompt, /Mermaid/, "doc-writer prompt must mention Mermaid");
+  assert.match(
+    prompt,
+    /docs\/README\.md/,
+    "doc-writer prompt must point to the content standard in docs/README.md",
+  );
+});
+
+test("doc-writer prompt: verdict artifact contract", () => {
+  const prompt = readDocWriterPrompt();
+  assert.match(prompt, /verdict.*PASS.*FAIL.*UNVERIFIABLE|PASS.*FAIL.*UNVERIFIABLE/, "doc-writer verdict contract must name the three verdicts");
+  assert.match(prompt, /findings/, "doc-writer verdict contract must include findings");
+});
+
+test("package.json: docs:commands script present", () => {
+  const pkg = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8"));
+  assert.ok(pkg.scripts["docs:commands"], "package.json must define docs:commands");
+  assert.strictEqual(pkg.scripts["docs:commands"], "node scripts/docs-commands.mjs");
+});
+
+test("package.json: docs:audit script present", () => {
+  const pkg = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8"));
+  assert.ok(pkg.scripts["docs:audit"], "package.json must define docs:audit");
+  assert.strictEqual(pkg.scripts["docs:audit"], "node scripts/docs-audit.mjs");
+});
+
+test("docs/README.md: content standard present", () => {
+  const readme = readFileSync(join(process.cwd(), "docs", "README.md"), "utf8");
+  assert.match(readme, /Qué hace la capacidad/, "docs/README.md must define what the capability does");
+  assert.match(readme, /Comandos y opciones/, "docs/README.md must define commands and options");
+  assert.match(readme, /Cómo verificar/, "docs/README.md must define how to verify");
+  assert.match(readme, /Errores comunes/, "docs/README.md must define common errors");
+  assert.match(readme, /Mermaid/, "docs/README.md must require Mermaid diagrams");
+  assert.match(readme, /@doc-writer/, "docs/README.md must name @doc-writer");
+  assert.match(readme, /@architect/, "docs/README.md must name @architect for ## Evidencia");
+});
+
+test("docs/reference/commands.md: exists with markers and curated content", () => {
+  const path = join(process.cwd(), "docs", "reference", "commands.md");
+  assert.ok(existsSync(path), "docs/reference/commands.md must exist");
+  const content = readFileSync(path, "utf8");
+  assert.ok(content.includes("<!-- docs:commands:start -->"), "commands.md must have the start marker");
+  assert.ok(content.includes("<!-- docs:commands:end -->"), "commands.md must have the end marker");
+  assert.ok(/Ejemplos curados/.test(content), "commands.md must have curated examples outside markers");
+});
+
+// ---------------------------------------------------------------------------
+// 11.5. Docs generator (docs:index), audit, home and bundle-cap tests
+// ---------------------------------------------------------------------------
+
+const COMMANDS_SCRIPT = join(SCRIPTS, "docs-commands.mjs");
+const INDEX_SCRIPT = join(SCRIPTS, "docs-index.mjs");
+const AUDIT_SCRIPT = join(SCRIPTS, "docs-audit.mjs");
+const GUIDES_DIR = join(process.cwd(), "docs", "guides");
+const README_PATH = join(process.cwd(), "docs", "README.md");
+
+function runDocScript(script, args = []) {
+  return spawnSync("node", [script, ...args], { encoding: "utf8", cwd: process.cwd() });
+}
+
+test("docs:index lists every guide with its one-line purpose", () => {
+  const r = runDocScript(INDEX_SCRIPT);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const block = r.stdout;
+  const guides = readdirSync(GUIDES_DIR).filter((f) => f.endsWith(".md")).sort();
+  for (const guide of guides) {
+    const name = guide.replace(/\.md$/, "");
+    assert.ok(block.includes(name), `index must list guide ${name}`);
+  }
+  assert.ok(block.includes("Índice de capacidades"), "index must have the capability index heading");
+});
+
+test("docs:index is idempotent (two --writes are byte-identical)", () => {
+  const r1 = runDocScript(INDEX_SCRIPT, ["--write"]);
+  assert.strictEqual(r1.status, 0, r1.stderr);
+  const first = readFileSync(README_PATH, "utf8");
+  const r2 = runDocScript(INDEX_SCRIPT, ["--write"]);
+  assert.strictEqual(r2.status, 0, r2.stderr);
+  const second = readFileSync(README_PATH, "utf8");
+  assert.strictEqual(first, second, "two consecutive regenerations must be byte-identical");
+  assert.strictEqual((first.match(/<!-- docs:index:start -->/g) || []).length, 1, "exactly one start marker");
+  assert.strictEqual((first.match(/<!-- docs:index:end -->/g) || []).length, 1, "exactly one end marker");
+});
+
+test("docs:index preserves curated text outside markers", () => {
+  runDocScript(INDEX_SCRIPT, ["--write"]);
+  const content = readFileSync(README_PATH, "utf8");
+  const start = content.indexOf("<!-- docs:index:start -->");
+  const end = content.indexOf("<!-- docs:index:end -->");
+  const outside = content.slice(0, start) + content.slice(end + "<!-- docs:index:end -->".length);
+  assert.ok(/Documentación del proyecto/.test(outside), "home title preserved outside markers");
+  assert.ok(/Qué es\./.test(outside), "home 'qué es' prose preserved outside markers");
+  assert.ok(/Dónde empezar\./.test(outside), "home 'dónde empezar' prose preserved outside markers");
+  assert.ok(/Cinco partes|Cinco partes siguientes|Qué hace la capacidad/.test(content), "content standard present");
+});
+
+test("docs:index stdout prints the block without mutating the tree", () => {
+  const before = readFileSync(README_PATH, "utf8");
+  const r = runDocScript(INDEX_SCRIPT);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(r.stdout.includes("<!-- docs:index:start -->"), "stdout block must carry the start marker");
+  assert.ok(r.stdout.includes("Índice de capacidades"), "stdout block must carry the index heading");
+  assert.strictEqual(readFileSync(README_PATH, "utf8"), before, "stdout mode must not mutate the file");
+});
+
+test("docs:commands is idempotent (two --writes are byte-identical, one marker pair)", () => {
+  const path = join(process.cwd(), "docs", "reference", "commands.md");
+  const r1 = runDocScript(COMMANDS_SCRIPT, ["--write"]);
+  assert.strictEqual(r1.status, 0, r1.stderr);
+  const first = readFileSync(path, "utf8");
+  const r2 = runDocScript(COMMANDS_SCRIPT, ["--write"]);
+  assert.strictEqual(r2.status, 0, r2.stderr);
+  const second = readFileSync(path, "utf8");
+  assert.strictEqual(first, second, "two consecutive regenerations must be byte-identical");
+  assert.strictEqual((first.match(/<!-- docs:commands:start -->/g) || []).length, 1, "exactly one start marker");
+  assert.strictEqual((first.match(/<!-- docs:commands:end -->/g) || []).length, 1, "exactly one end marker");
+  assert.ok(/Ejemplos curados/.test(first), "curated examples preserved outside markers");
+});
+
+test("docs:audit reports a guide without heading or purpose and exits 0", () => {
+  const tempGuide = join(GUIDES_DIR, "temp-malformed-audit-guide.md");
+  writeFileSync(tempGuide, "Esto es una guía sin encabezado de nivel uno ni propósito de una línea.\n");
+  try {
+    const r = runDocScript(AUDIT_SCRIPT);
+    assert.strictEqual(r.status, 0, `docs:audit must exit 0 even with malformed guides: ${r.stderr}`);
+    assert.ok(r.stdout.includes("temp-malformed-audit-guide"), "audit must report the malformed guide");
+    assert.ok(/Guides missing a leading `#` heading/.test(r.stdout), "audit must label the missing-heading/purpose report");
+  } finally {
+    if (existsSync(tempGuide)) rmSync(tempGuide, { force: true });
+  }
+});
+
+test("docs:audit reports a capability without a guide and exits 0", () => {
+  const tempCap = join(process.cwd(), "openspec", "specs", "temp-missing-guide-audit-capability");
+  mkdirSync(tempCap, { recursive: true });
+  try {
+    const r = runDocScript(AUDIT_SCRIPT);
+    assert.strictEqual(r.status, 0, `docs:audit must exit 0 even when guides are missing: ${r.stderr}`);
+    assert.ok(r.stdout.includes("temp-missing-guide-audit-capability"), "audit must list the capability without a guide");
+    assert.ok(/Capabilities without a documentation guide/.test(r.stdout), "audit must label the missing-guides report");
+  } finally {
+    rmSync(tempCap, { recursive: true, force: true });
+  }
+});
+
+test("docs/README.md home structure: markers, links and standard text", () => {
+  const readme = readFileSync(README_PATH, "utf8");
+  assert.strictEqual((readme.match(/<!-- docs:index:start -->/g) || []).length, 1, "index start marker exactly once");
+  assert.strictEqual((readme.match(/<!-- docs:index:end -->/g) || []).length, 1, "index end marker exactly once");
+  assert.ok(/reference\/commands\.md/.test(readme), "home links to the command reference");
+  assert.ok(/CHANGELOG\.md/.test(readme), "home links to the change history");
+  assert.ok(/setup-wizard/.test(readme), "home points to the setup-wizard guide");
+  assert.ok(/npm run setup/.test(readme), "home tells where to start (npm run setup)");
+  assert.ok(/Qué hace la capacidad/.test(readme), "five-part standard: what the capability does");
+  assert.ok(/Comandos y opciones/.test(readme), "five-part standard: commands and options");
+  assert.ok(/Cómo verificar/.test(readme), "five-part standard: how to verify");
+  assert.ok(/Errores comunes/.test(readme), "five-part standard: common errors");
+  assert.ok(/Mermaid/.test(readme), "Mermaid diagram convention required");
+  assert.ok(/@doc-writer/.test(readme), "standard names @doc-writer");
+  assert.ok(/@architect/.test(readme), "standard names @architect for ## Evidencia");
+});
+
+test("docs/changes entry: ## Evidencia is non-empty and cites the verifier when it claims a result", () => {
+  const changeEntry = join(process.cwd(), "docs", "changes", "2026-12-03-docs-writer-agent.md");
+  const content = readFileSync(changeEntry, "utf8");
+  const evidenciaSection = content.split("\n## Evidencia\n")[1] ?? "";
+  assert.ok(content.includes("\n## Evidencia\n"), "change entry must have an ## Evidencia section");
+  assert.ok(evidenciaSection.trim().length > 0, "## Evidencia section must be non-empty");
+
+  const isPending = /Pendiente de verificación independiente\./.test(evidenciaSection);
+  const citesVerifier = /Verificación independiente del `@verifier`|@verifier/.test(evidenciaSection);
+  const claimsResult = /\b(PASS|FAIL|UNVERIFIABLE)\b/.test(evidenciaSection);
+
+  assert.ok(isPending || citesVerifier, "## Evidencia must be pending independent verification or cite @verifier when closed");
+  assert.ok(!claimsResult || citesVerifier, "## Evidencia claiming PASS/FAIL/UNVERIFIABLE must mention @verifier");
+});
+
+test("doc-writer bundle cap: clampToBudget never exceeds 60 KB", () => {
+  const BUDGET = 60 * 1024;
+  const huge = "x".repeat(200 * 1024);
+  const clamped = lib.clampToBudget(huge, BUDGET);
+  assert.ok(Buffer.byteLength(clamped, "utf8") <= BUDGET, "clamped output must fit the 60 KB budget");
+  assert.ok(clamped.includes("... [bundle truncated to"), "clamped output must note truncation");
+});
+
+test("doc-writer bundle cap: buildDocWriterBundle stays within 60 KB", () => {
+  const bundle = lib.buildDocWriterBundle("docs-writer-agent", "", []);
+  assert.ok(Buffer.byteLength(bundle, "utf8") <= 60 * 1024, "doc-writer bundle must fit the 60 KB budget");
+});
+
+// ---------------------------------------------------------------------------
 // 11. Zen model selection removal (regression)
 // ---------------------------------------------------------------------------
 const ZEN_SYMBOLS = [
@@ -1621,7 +1939,15 @@ test("orchestrate: dry-run shows sequential tests before parallel reviews", () =
 });
 
 function assertPhaseOrder(plan) {
-  const phases = ["1. developer (sequential)", "2. test-engineer (sequential)", "3. code-reviewer ∥ security-reviewer ∥ verifier (parallel)", "4. Ledger gate", "5. Gate validation (fingerprint)", "6. openspec validate", "7. openspec archive"];
+  const phases = [
+    "1. developer (sequential)",
+    "2. [test-engineer ∥ doc-writer] (concurrent group 1)",
+    "3. code-reviewer ∥ security-reviewer ∥ verifier (parallel)",
+    "4. Ledger gate",
+    "5. Gate validation (fingerprint)",
+    "6. openspec validate",
+    "7. openspec archive",
+  ];
   const positions = phases.map((phase) => plan.indexOf(phase));
   assert.ok(positions.every((position) => position >= 0));
   assert.deepStrictEqual(positions, [...positions].sort((left, right) => left - right));
@@ -1839,6 +2165,29 @@ integrationTest("orchestrate: test-engineer failure blocks all later phases in a
     assert.match(orchestration.stderr, /Restart the full pipeline with: node scripts\/orchestrate\.mjs runtime-sequencing-test/);
     assert.strictEqual(spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: isolatedRoot, encoding: "utf8" }).stdout.trim(), isolatedRoot);
     assertTestEngineerFailureStopsPipeline(readOrchestrationEvents(isolatedRoot));
+  } finally {
+    rmSync(isolatedRoot, { recursive: true, force: true });
+  }
+});
+
+integrationTest("orchestrate: doc-writer failure blocks the parallel reviews (never a skip)", () => {
+  const isolatedRoot = createIsolatedOrchestrationRepo();
+  try {
+    const orchestration = runIsolatedOrchestration(isolatedRoot, "doc-writer");
+    assert.notStrictEqual(orchestration.status, 0, "orchestration must fail when doc-writer fails");
+    assert.match(orchestration.stderr, /Concurrent group failed|fix required/, "stderr must report the concurrent group failure");
+    const events = readOrchestrationEvents(isolatedRoot);
+    // doc-writer actually ran and failed (transport failure retried the group once) -> it is not a skip
+    assert.strictEqual(
+      events.filter((e) => e === "doc-writer:end:1").length,
+      2,
+      "doc-writer must run and fail twice (initial attempt + group retry)",
+    );
+    // parallel reviews must never start
+    assert.ok(
+      !events.some((e) => /^(code-reviewer|security-reviewer|verifier):/.test(e)),
+      "reviews must not start when doc-writer fails",
+    );
   } finally {
     rmSync(isolatedRoot, { recursive: true, force: true });
   }

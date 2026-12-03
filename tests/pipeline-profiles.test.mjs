@@ -67,8 +67,25 @@ async function runTests() {
       const result = runDryRun();
       assert.strictEqual(result.status, 0, result.stderr);
       assert.ok(result.stdout.includes("profile: standard"), "should report standard");
-      assert.ok(result.stdout.includes("2. test-engineer (sequential)"), "standard runs test-engineer");
+      assert.ok(result.stdout.includes("1. developer (sequential)"), "developer is sequential first");
+      assert.ok(
+        result.stdout.includes("2. [test-engineer ∥ doc-writer] (concurrent group"),
+        "standard runs test-engineer and doc-writer concurrently",
+      );
       assert.ok(result.stdout.includes("code-reviewer ∥ security-reviewer ∥ verifier"), "full parallel group");
+    });
+
+    // 1b. Standard profile runs doc-writer concurrently with test-engineer.
+    await test("standard profile: [test-engineer ∥ doc-writer] concurrent group after developer", async () => {
+      writeTempChange("");
+      const result = runDryRun();
+      assert.strictEqual(result.status, 0, result.stderr);
+      assert.ok(result.stdout.includes("1. developer (sequential)"), "developer is sequential first");
+      assert.ok(
+        result.stdout.includes("2. [test-engineer ∥ doc-writer] (concurrent group"),
+        "standard has the concurrent test-engineer ∥ doc-writer group",
+      );
+      assert.ok(result.stdout.includes("3. code-reviewer ∥ security-reviewer ∥ verifier"), "reviews after the group");
     });
 
     // 2. Lite profile runs developer -> code-reviewer(unified) -> verifier.
@@ -81,6 +98,7 @@ async function runTests() {
       assert.ok(result.stdout.includes("code-reviewer (unified clean-code + security)"), "unified reviewer");
       assert.ok(!result.stdout.includes("security-reviewer"), "lite must not run security-reviewer");
       assert.ok(!result.stdout.includes("test-engineer"), "lite must not run test-engineer");
+      assert.ok(!result.stdout.includes("doc-writer"), "lite must not run doc-writer");
     });
 
     // 3. Strict profile keeps the full DAG.
@@ -89,7 +107,11 @@ async function runTests() {
       const result = runDryRun();
       assert.strictEqual(result.status, 0, result.stderr);
       assert.ok(result.stdout.includes("profile: strict"), "should report strict");
-      assert.ok(result.stdout.includes("2. test-engineer (sequential)"), "strict runs test-engineer");
+      assert.ok(result.stdout.includes("1. developer (sequential)"), "developer is sequential first");
+      assert.ok(
+        result.stdout.includes("2. [test-engineer ∥ doc-writer] (concurrent group"),
+        "strict has the concurrent test-engineer ∥ doc-writer group",
+      );
       assert.ok(result.stdout.includes("code-reviewer ∥ security-reviewer ∥ verifier"), "full parallel group");
     });
 

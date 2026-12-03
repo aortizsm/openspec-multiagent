@@ -1128,6 +1128,23 @@ export function summarizeDiff(diff, maxChars = 60000) {
   return { summary, truncated: true, fileList: Object.keys(fileStats) };
 }
 
+/** Clamp `text` to `budget` bytes (UTF-8), cutting at a newline boundary and
+ *  appending a truncation notice. The returned text never exceeds `budget`
+ *  bytes (the notice's bytes are reserved inside the budget). */
+export function clampToBudget(text, budget) {
+  const notice = `\n... [bundle truncated to ${budget} bytes]`;
+  const noticeBytes = Buffer.byteLength(notice, "utf8");
+  if (Buffer.byteLength(text, "utf8") + noticeBytes <= budget) return text;
+  const available = budget - noticeBytes;
+  let cut = available;
+  while (cut > 0 && Buffer.byteLength(text.slice(0, cut), "utf8") > available) {
+    cut -= 1;
+  }
+  const lastNewline = text.lastIndexOf("\n", cut - 1);
+  const finalCut = lastNewline === -1 ? cut : lastNewline;
+  return `${text.slice(0, finalCut)}${notice}`;
+}
+
 // --- Role-Scoped Context Bundles (Change 2) --------------------------------
 
 /** Write role-specific bundle file. */
@@ -1427,6 +1444,7 @@ export function buildAgentBundle(changeName, agent) {
     case "code-reviewer": return buildCodeReviewerBundle(changeName, diff, scenarios);
     case "security-reviewer": return buildSecurityReviewerBundle(changeName, diff, scenarios);
     case "verifier": return buildVerifierBundle(changeName, diff, scenarios, scoutCache);
+    case "doc-writer": return buildDocWriterBundle(changeName, scoutCache, prevFindings);
     default: return injectContextBundle(changeName, agent);
   }
 }
@@ -1447,11 +1465,91 @@ export function getGitHeadSync() {
 /** Read previous findings for all agents. */
 export function readPreviousFindings(changeName) {
   const findings = [];
-  for (const agent of ['developer', 'test-engineer', 'code-reviewer', 'security-reviewer', 'verifier']) {
+  for (const agent of ['developer', 'test-engineer', 'doc-writer', 'code-reviewer', 'security-reviewer', 'verifier']) {
     const p = agentFindingsPath(changeName, agent);
     if (existsSync(p)) try { findings.push(JSON.parse(readFileSync(p, 'utf8'))); } catch {}
   }
   return findings;
+}
+
+/** Build doc-writer bundle: touched capabilities + spec scenarios, design decisions, diff (or summary + file list), existing guides of touched capabilities, and the content standard pointer. Budget: 60 KB, enforced as a hard cap. */
+export function buildDocWriterBundle(changeName, scoutCache, previousFindings) {
+  const changeDir = join(REPO_DIR, "openspec", "changes", changeName);
+  const BUDGET = 60 * 1024;
+  const parts = [];
+
+  parts.push(...docWriterSpecScenarios(changeDir));
+  parts.push(...docWriterDesignDecisions(changeDir));
+  parts.push(...docWriterExistingGuides());
+  parts.push(`### content standard\nSee docs/README.md: five-part guide standard (what it does, commands and options with runnable examples, how to verify, common errors with fixes, Mermaid flow diagram). Mermaid is the docs/ diagram convention; ASCII stays in prompts.`);
+
+  if (scoutCache) parts.push(`### repo-scout cache\n${scoutCache}`);
+  if (previousFindings && previousFindings.length > 0) {
+    parts.push(`### previous findings\n${JSON.stringify(previousFindings, null, 2)}`);
+  }
+
+  const diff = readGitDiff();
+  if (diff.trim().length > 0) {
+    const nonDiff = parts.join("\n\n");
+    const budgetForDiff = BUDGET - Buffer.byteLength(nonDiff, "utf8");
+    if (budgetForDiff > 0) {
+      parts.push(...docWriterDiffSection(diff, changeName, budgetForDiff));
+    }
+  }
+
+  // Hard cap: never exceed the 60 KB role-bundle budget.
+  return clampToBudget(parts.join("\n\n"), BUDGET);
+}
+
+/** Scenario sections for the specs of a change's capabilities. */
+function docWriterSpecScenarios(changeDir) {
+  const parts = [];
+  const specsDir = join(changeDir, "specs");
+  if (!existsSync(specsDir)) return parts;
+  for (const specFile of findSpecMarkdownFiles(specsDir)) {
+    const content = readFileSync(specFile, "utf8");
+    const scenarios = extractScenarios(content);
+    if (scenarios) parts.push(`### scenarios from ${specFile}\n${scenarios}`);
+  }
+  return parts;
+}
+
+/** Design-decision sections (executive_summary, artifacts, risks, next_recommended). */
+function docWriterDesignDecisions(changeDir) {
+  const parts = [];
+  const designPath = join(changeDir, "design.md");
+  if (!existsSync(designPath)) return parts;
+  const decisions = extractDesignDecisions(readFileSync(designPath, "utf8"));
+  if (decisions) parts.push(`### design.md (decisions)\n${decisions}`);
+  return parts;
+}
+
+/** Pointers to the existing capability guides. */
+function docWriterExistingGuides() {
+  const parts = [];
+  const guidesDir = join(REPO_DIR, "docs", "guides");
+  if (!existsSync(guidesDir)) return parts;
+  const guideFiles = readdirSync(guidesDir, { withFileTypes: true })
+    .filter((d) => d.isFile() && d.name.endsWith(".md"))
+    .map((d) => d.name);
+  if (guideFiles.length > 0) {
+    parts.push(`### existing guides\n${guideFiles.join("\n")}`);
+  }
+  return parts;
+}
+
+/** Diff section (summary when large), fitted to a remaining byte budget. */
+function docWriterDiffSection(diff, changeName, budgetForDiff) {
+  const parts = [];
+  const diffResult = summarizeDiff(diff, budgetForDiff);
+  if (diffResult.truncated) {
+    parts.push(`### diff (summary)\n${diffResult.summary}`);
+    parts.push(`### diff full path: ${changeDiffPath(changeName)}`);
+    parts.push(`### changed files\n${diffResult.fileList.join("\n")}`);
+  } else {
+    parts.push(`### diff\n${diff}`);
+  }
+  return parts;
 }
 
 /** Inject context bundle (fallback for unknown agents). */
@@ -1609,4 +1707,37 @@ function extractChangedFiles(diff) {
     if (match) files.add(match[1]);
   }
   return Array.from(files);
+}
+
+/** Extract the leading `#` heading and the first sentence of the first
+ *  non-empty paragraph after it (subheadings are skipped). Returns null when
+ *  the page lacks a heading or a purpose, i.e. it does not follow the guide
+ *  convention. */
+export function extractGuideInfo(content) {
+  const lines = content.split('\n');
+  let headingIndex = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i].match(/^#\s+/)) {
+      headingIndex = i;
+      break;
+    }
+  }
+  if (headingIndex === -1) return null;
+  const heading = lines[headingIndex].replace(/^#\s+/, '').trim();
+  let paragraph = '';
+  let inParagraph = false;
+  for (let i = headingIndex + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line.trimStart().startsWith('#')) continue;
+    if (line.trim() === '') {
+      if (inParagraph) break;
+      continue;
+    }
+    inParagraph = true;
+    paragraph += (paragraph ? ' ' : '') + line.trim();
+  }
+  if (!paragraph) return null;
+  const sentenceEnd = paragraph.search(/\.\s|$/);
+  const purpose = sentenceEnd === -1 ? paragraph : paragraph.slice(0, sentenceEnd + 1);
+  return { heading, purpose: purpose.trim() };
 }

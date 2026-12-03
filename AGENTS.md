@@ -78,7 +78,7 @@ El `@security-reviewer` evalúa 12 criterios objetivos (spec `security-criteria`
 ## Documentación para humanos
 
 - `docs/` contiene la documentación para humanos, en español: `docs/CHANGELOG.md` (índice), `docs/changes/YYYY-MM-DD-<change>.md` (una entrada por change) y `docs/guides/<capability>.md` (uso por capacidad). La estructura y las fuentes están en `docs/README.md`.
-- Un change que altera comportamiento, configuración o uso incluye una task de documentación ejecutada por `@developer`: la entrada de `docs/changes/` y la actualización de `docs/guides/` van en el mismo diff que el código.
+- Un change que altera comportamiento, configuración o uso incluye una task de documentación ejecutada por `@doc-writer`: la entrada de `docs/changes/` y la actualización de `docs/guides/` van en el mismo diff que el código.
 - La entrada se deriva de `proposal.md`, `design.md`, `tasks.md`, el diff y el reporte del `@verifier`. No se inventa comportamiento.
 - Un change sin efecto observable (refactor interno, errata en un prompt) no exige entrada; la decisión se registra en `tasks.md`. Si es visible para el usuario, se añade una línea a `docs/CHANGELOG.md`.
 - `@code-reviewer` comprueba la exactitud contra el diff; no evalúa estilo, tono ni redacción.
@@ -115,14 +115,16 @@ Cada ronda de corrección consiste en un bundle consolidado, una corrección del
 El usuario aprueba el diseño una sola vez, antes de que cualquier agente ejecute. Después de esa aprobación, el architect ejecuta el loop completo automáticamente, sin `question` intermedios:
 
 ```
-@developer  →  @test-engineer  →  [@code-reviewer  +  @security-reviewer]  →  @verifier  →  @architect archiva
+@developer  →  [@test-engineer ∥ @doc-writer]  →  [@code-reviewer + @security-reviewer + @verifier]  →  @architect archiva
 ```
 
 Si el cambio incluye UI/UX, se inserta `@ux-designer` antes de `@developer`:
 
 ```
-@ux-designer  →  @developer  →  @test-engineer  →  [@code-reviewer  +  @security-reviewer]  →  @verifier  →  @architect archiva
+@ux-designer  →  @developer  →  [@test-engineer ∥ @doc-writer]  →  [@code-reviewer + @security-reviewer + @verifier]  →  @architect archiva
 ```
+
+En el perfil `lite` no se invoca ni `@test-engineer` ni `@doc-writer`; el loop es `@developer → @code-reviewer → @verifier`.
 
 Si cualquier agente de calidad devuelve cambios, `@developer` corrige y el flujo completo de calidad se repite: primero `@test-engineer`, después ambos revisores en paralelo. Una falla durante la verificación también requiere repetir las fases desde `@developer`.
 
@@ -174,15 +176,17 @@ La caché de `@repo-scout` se reutiliza por HEAD en `.opencode/cache/scout-<HEAD
 
 El perfil se declara por change en `.openspec.yaml` (`x-pipeline`, por defecto `standard`) y los globs de riesgo en `x-risk_globs`.
 
-- `lite`: `developer` → `code-reviewer` (revisión unificada de código limpio + seguridad) → `verifier`; no ejecuta `test-engineer` ni `security-reviewer`.
-- `standard`: `developer` → `test-engineer` (modo gap-filler) → `[code-reviewer ∥ security-reviewer ∥ verifier]`.
-- `strict`: `developer` → `test-engineer` (modo completo) → `[code-reviewer ∥ security-reviewer ∥ verifier]`.
+- `lite`: `developer` → `code-reviewer` (revisión unificada de código limpio + seguridad) → `verifier`; no ejecuta `test-engineer` ni `doc-writer`.
+- `standard`: `developer` → `[test-engineer ∥ doc-writer]` → `[code-reviewer ∥ security-reviewer ∥ verifier]` (gap-filler vs full coverage).
+- `strict`: `developer` → `[test-engineer ∥ doc-writer]` → `[code-reviewer ∥ security-reviewer ∥ verifier]` (full coverage).
 
 Un diff que toque un glob de riesgo escala `standard` a `strict` y es un error duro para `lite`. En `standard`, si el mapa de cobertura está completo, `test-engineer` se omite (`test_engineer_skipped: true`). Los tres perfiles comparten los mismos gates de calidad: mismo `@verifier` (mismos scenarios y comandos), ledger gate, `openspec validate --strict` y puertas actuales con `PASS` y fingerprint coincidente.
 
 `@ux-designer` genera wireframes (ASCII), especifica tokens de diseño y revisa requisitos de UX en el spec. Solo actúa cuando el cambio incluye UI.
 
 `@test-engineer` es **automático**: siempre corre después de `@developer` para escribir tests unitarios e integración desde los scenarios del spec. Complementa los tests de `@developer` cubriendo edge cases y scenarios que el developer podría haber pasado por alto.
+
+`@doc-writer` es **automático**: corre en paralelo con `@test-engineer` después de `@developer` en los perfiles `standard` y `strict`, nunca en `lite`. Escribe solo bajo `docs/**` y nunca afirma un resultado de verificación: deja `## Evidencia` como `Pendiente de verificación independiente.` y `@architect` lo cierra tras `@verifier`.
 
 - `@code-reviewer` aprueba o pide cambios. Su verificacion de tests es obligatoria, pero **no** sustituye al `@verifier`.
 - `@security-reviewer` evalúa los 12 criterios de seguridad. Si encuentra hallazgos CRITICAL, el cambio no puede proceder hasta que se corrijan.
