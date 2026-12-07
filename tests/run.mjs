@@ -781,6 +781,8 @@ test("architect prompt: protects sensitive output and reports blockers", assertS
 
 const ARCHITECT_SOURCE_PROMPT = join(process.cwd(), "opencode", "agents", "architect.md");
 const ARCHITECT_INSTALLED_PROMPT = join(process.cwd(), ".opencode", "agents", "architect.md");
+const DEVELOPER_SOURCE_PROMPT = join(process.cwd(), "opencode", "agents", "developer.md");
+const DEVELOPER_INSTALLED_PROMPT = join(process.cwd(), ".opencode", "agents", "developer.md");
 
 function readArchitectPromptAt(path) {
   return readFileSync(path, "utf8");
@@ -788,7 +790,21 @@ function readArchitectPromptAt(path) {
 
 function assertExecutionMandate(prompt) {
   assert.match(prompt, /can execute shell commands directly/i);
-  assert.match(prompt, /project['`]?s own tooling/i);
+  assert.match(prompt, /delegate the project's heavy commands to `@developer`/i);
+  assert.match(prompt, /run exactly that command/i);
+  assert.match(prompt, /raw output verbatim/i);
+  assert.match(prompt, /change no file/i);
+  // cheap loop/inspection commands stay local to the architect loop
+  assert.match(prompt, /OpenSpec CLI/i);
+  assert.match(prompt, /read-only git inspection/i);
+  // the open set: heavy commands are delegated whether named here or not
+  assert.match(prompt, /whether named here or not/i);
+}
+
+function assertDatabaseReviewsStayLocal(prompt) {
+  assert.match(prompt, /read-only database reviews stay with you/i);
+  assert.match(prompt, /query the configured client yourself/i);
+  assert.match(prompt, /under the database-review rules above/i);
 }
 
 function assertAntiDelegationRule(prompt) {
@@ -820,6 +836,7 @@ test("architect source prompt: execution mandate and anti-delegation rule", () =
   const prompt = readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT);
   assertExecutionMandate(prompt);
   assertAntiDelegationRule(prompt);
+  assertDatabaseReviewsStayLocal(prompt);
 });
 
 test("architect source prompt: closed read-only allowlist removed", () => {
@@ -836,6 +853,7 @@ test("architect installed copy: execution mandate and anti-delegation rule", () 
   const prompt = readArchitectPromptAt(ARCHITECT_INSTALLED_PROMPT);
   assertExecutionMandate(prompt);
   assertAntiDelegationRule(prompt);
+  assertDatabaseReviewsStayLocal(prompt);
 });
 
 test("architect installed copy: closed read-only allowlist removed", () => {
@@ -904,6 +922,32 @@ test("architect installed copy is byte-identical to source", () => {
     installed,
     source,
     "installed .opencode/agents/architect.md must be byte-identical to opencode/agents/architect.md"
+  );
+});
+
+function assertDeveloperRunAndReportContract(prompt) {
+  assert.match(prompt, /run exactly that command/i);
+  assert.match(prompt, /raw output verbatim/i);
+  assert.match(prompt, /change no file/i);
+}
+
+test("developer source prompt: run-and-report command contract", () => {
+  const prompt = readFileSync(DEVELOPER_SOURCE_PROMPT, "utf8");
+  assertDeveloperRunAndReportContract(prompt);
+});
+
+test("developer installed copy: run-and-report command contract", () => {
+  const prompt = readFileSync(DEVELOPER_INSTALLED_PROMPT, "utf8");
+  assertDeveloperRunAndReportContract(prompt);
+});
+
+test("developer installed copy is byte-identical to source", () => {
+  const source = readFileSync(DEVELOPER_SOURCE_PROMPT, "utf8");
+  const installed = readFileSync(DEVELOPER_INSTALLED_PROMPT, "utf8");
+  assert.strictEqual(
+    installed,
+    source,
+    "installed .opencode/agents/developer.md must be byte-identical to opencode/agents/developer.md"
   );
 });
 

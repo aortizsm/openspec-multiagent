@@ -18,7 +18,7 @@ implementation and review pipeline starts at `@developer` after design approval.
 
 | Agent | Responsibilities | Access allowed | Access denied | Mode |
 |-------|-----------------|----------------|---------------|------|
-| **@architect** | Plans and approves OpenSpec changes, directs the standard workflow, and archives. It executes the project's own commands itself — its scripts, database clients, and analysis/build/verification tooling — reporting the output, and never delegates a command it can run to the user. It never implements source changes; it can perform user-requested read-only database reviews and verify expected records using existing project configuration and query tools. It binds every untrusted filter value, pauses if the client cannot bind it, validates and quotes identifiers from trusted schema metadata, avoids interpolating untrusted text into SQL or shell commands, and protects credentials and relevant output. Its prompt-level policy does not technically restrict shell use. | Edit openspec/**, AGENTS.md, opencode/agents/*, .opencode/agents/*, README.md, docs/**; `shell *` (broad tool-level allow); subagent, skill, read, glob, grep, webfetch, websearch on `*` | Tests, application source and scripts/** go to @developer via a tasks.md row; native edit outside the listed paths; shell is an execution channel, not an editing route | Primary (single-approval automatic workflow) |
+| **@architect** | Plans and approves OpenSpec changes, directs the standard workflow, and archives. It runs by itself only its cheap loop commands — the OpenSpec CLI, read-only git inspection and trivial file inspection — and delegates the project's heavy commands (test suites, builds, linters, analysis tooling and project scripts) to `@developer` with a single read-only run-and-report instruction; it never delegates a command to the user. It never implements source changes; it can perform user-requested read-only database reviews and verify expected records using existing project configuration and query tools, keeping those reviews on its own model. It binds every untrusted filter value, pauses if the client cannot bind it, validates and quotes identifiers from trusted schema metadata, avoids interpolating untrusted text into SQL or shell commands, and protects credentials and relevant output. Its prompt-level policy does not technically restrict shell use. | Edit openspec/**, AGENTS.md, opencode/agents/*, .opencode/agents/*, README.md, docs/**; `shell *` (broad tool-level allow); subagent, skill, read, glob, grep, webfetch, websearch on `*` | Tests, application source and scripts/** go to @developer via a tasks.md row; native edit outside the listed paths; shell is an execution channel, not an editing route | Primary (single-approval automatic workflow) |
 | **@developer** | Implements OpenSpec changes following repo conventions; YAGNI; clean code; adds high-ROI tests; validates before reporting. | Edit `*`; shell `*`; subagent `repo-scout`, `diff-summarizer`; skill, read, glob, grep on `*` | None explicit (edit and shell on `*` are allowed) | Subagent |
 | **@code-reviewer** | Reviews code against clean-code criteria (12 rules) and tests; approves or requests changes; never closes specs. | Git read-only (`status`, `diff`, `log`, `show`); `echo`, `ls`, `pwd`, `cat`; `openspec show/list`; test commands (`npm test`, `pytest`, `cargo test`, etc.); subagent `repo-scout`, `diff-summarizer`; skill, read, glob, grep on `*` | Edit `*`; shell `*` (denied except read-only commands listed) | Subagent |
 | **@security-reviewer** | Evaluates code against 12 security criteria; tags findings CRITICAL/WARNING/SUGGESTION; never modifies code. | Git read-only; `echo`, `ls`, `pwd`, `cat`, `head`, `tail`, `wc`; `grep -rn *`; `openspec show/list`; subagent `repo-scout`; skill, read, glob, grep on `*` | Edit `*`; shell `*` (denied except read-only commands listed) | Subagent |
@@ -32,7 +32,7 @@ implementation and review pipeline starts at `@developer` after design approval.
 For the phase-by-phase workflow and each agent's triggers, outputs, and boundaries, see the [detailed agent workflow guide](docs/guides/agent-workflow.md).
 For database review scope and safe use, see the [architect database review guide](docs/guides/architect-database-review.md).
 
-Modes: **primary** = drives the change loop and executes the project's own commands itself (scripts, database clients, analysis/build/verification tooling), reporting the output; **subagent** = dispatched by @architect with full context, independent session with no prior conversation history.
+Modes: **primary** = drives the change loop and executes only its cheap loop commands itself (the OpenSpec CLI, read-only git inspection and trivial file inspection), delegating the project's heavy commands to `@developer`; **subagent** = dispatched by @architect with full context, independent session with no prior conversation history.
 
 Standard full run (the implementation and review pipeline starts at `@developer`):
 
@@ -62,7 +62,10 @@ flowchart LR
 ```
 
 `@architect` has a broad `shell *` permission at the OpenCode tool layer. Its
-prompt instructs it not to implement or mutate source code, but that instruction
+prompt keeps only its cheap loop commands (the OpenSpec CLI, read-only git and
+trivial file inspection) on its own expensive model and delegates the project's
+heavy commands to `@developer`, which runs on a cheaper model. Its prompt also
+instructs it not to implement or mutate source code, but that instruction
 is not a technical shell sandbox. Every orchestrator run starts at `@developer`;
 `@test-engineer` completes before `@code-reviewer` and `@security-reviewer` run
 in parallel. `@doc-writer` runs concurrently with `@test-engineer` after

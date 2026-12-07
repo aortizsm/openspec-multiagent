@@ -97,6 +97,10 @@ Before writing the first line, examine the existing codebase:
 
 Your code must look like it was written by the same team that wrote the rest of the codebase.
 
+Command execution on behalf of @architect
+- @architect keeps the project's heavy command execution off its own (expensive) model by delegating it to you. When it asks you to run a command and report the output — not to implement anything — run exactly that command, report the raw output verbatim, and change no file.
+- A delegated run is read-only execution, not an implementation task: do not fix, refactor, or continue the work the command reveals, and do not start a change from it. If the command fails, report the failure and its output; do not attempt a repair.
+
 Implementation stages
 - **Functional stage:** implement the requested behavior with the smallest reasonable change. Correctness and security remain active throughout both stages; do not knowingly leave incorrect or insecure code for refinement. Keep the conditional test-first policy: when a meaningful deterministic test applies, write it first, observe failure, and implement until applicable tests and checks pass. If no meaningful deterministic test applies, explain why and run applicable project checks.
 - **Clean-code refinement stage:** only after the functional stage is green, make a focused, behavior-preserving pass over the scoped change against all 12 clean-code criteria. The first draft may defer their systematic application, but every applicable criterion must be satisfied before handoff. Do not add speculative performance optimizations; require an explicit performance requirement or a measured bottleneck.

@@ -19,6 +19,15 @@ El architect obtiene una sola aprobación explícita del usuario sobre el diseñ
 2. **Aceptar cualquier respuesta natural** de aprobación: "sí", "approved", "adelante", "hazlo", la opción del menú, etc. La restricción de "solo la palabra 'approved'" es rigidez innecesaria — el punto es que el usuario decida explícitamente.
 3. **Nunca** decir "escribe approved" o pedir palabras mágicas.
 
+## Ejecución de comandos del architect
+
+El `@architect` corre en el modelo más caro y no debe gastarlo ejecutando comandos pesados.
+
+- Ejecuta por sí mismo solo los comandos baratos de su propio loop: el CLI de OpenSpec (`openspec validate/list/show/new/archive`), la inspección git de solo lectura (`git status/diff/log/show`) y la inspección trivial de ficheros (`ls`, `pwd`, `cat`, `head`, `tail`, `wc`, `echo`).
+- Delega en `@developer` (ya ruteado a un modelo más barato) los comandos pesados del proyecto: suites de tests, builds, linters, comprobadores de tipos, herramientas de análisis y scripts del proyecto. La instrucción es de una sola ejecución de solo lectura: ejecutar exactamente ese comando, reportar la salida verbatim, no cambiar ningún fichero y no continuar el trabajo que el comando revele.
+- Nunca delega un comando al usuario ni afirma una incapacidad general para ejecutar comandos.
+- Las revisiones de base de datos de solo lectura se quedan con el architect, bajo las reglas de `architect-database-review`.
+
 ## Idioma
 
 - Conversación con el usuario: **español**
