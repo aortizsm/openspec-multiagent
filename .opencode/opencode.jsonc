@@ -1,4 +1,4 @@
-{"model": "cline-pass/cline-pass/deepseek-v4.1-flash", "agents": {
+{"model": "cline-pass/cline-pass/deepseek-v4.1-flash-1017", "agents": {
   "developer": {
     "model": "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b#thinking"
   }
