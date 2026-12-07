@@ -1288,6 +1288,52 @@ test("architect installed copy: question menu rule replaces discovery-questions 
   assertOldDiscoveryInstructionAbsent(prompt, "instalado");
 });
 
+// ---------------------------------------------------------------------------
+// 10.9. Architect prompt contract regression: execution-mode question
+//       (change architect-asks-execution-mode)
+// ---------------------------------------------------------------------------
+
+function assertExecutionModeQuestion(prompt, where) {
+  assertPromptIncludes(
+    prompt,
+    /automatic.{0,160}assisted|assisted.{0,160}automatic/i,
+    `${where}: offers automatic and assisted execution mode`
+  );
+  assertPromptIncludes(
+    prompt,
+    /OpenCode `question` menu/i,
+    `${where}: asks through the OpenCode question menu`
+  );
+  assertPromptIncludes(
+    prompt,
+    /before any discovery or proposal/i,
+    `${where}: asks before discovery or proposal`
+  );
+  assertPromptIncludes(
+    prompt,
+    /free-form answer/,
+    `${where}: free-form answer always available`
+  );
+  assertPromptIncludes(
+    prompt,
+    /honor.{0,160}without re-asking|without re-asking.{0,160}honor/i,
+    `${where}: honors a pre-specified mode without re-asking`
+  );
+  assertPromptIncludes(
+    prompt,
+    /do not proceed to discovery or proposal until the user answers/i,
+    `${where}: does not proceed until the user answers`
+  );
+}
+
+test("architect source prompt: asks execution mode via question menu before discovery/proposal", () => {
+  assertExecutionModeQuestion(readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT), "fuente");
+});
+
+test("architect installed copy: asks execution mode via question menu before discovery/proposal", () => {
+  assertExecutionModeQuestion(readArchitectPromptAt(ARCHITECT_INSTALLED_PROMPT), "instalado");
+});
+
 const SUBAGENT_FILES = Object.freeze([
   "developer.md",
   "code-reviewer.md",

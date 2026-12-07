@@ -42,6 +42,15 @@ openspec list
 
 El `@architect` completa `proposal.md`, `design.md` y `tasks.md` bajo `openspec/changes/mi-change/`. El diseño debe contener `status`, `executive_summary`, `artifacts`, `risks` y `next_recommended`; el proposal debe contener `## Intent`, `## Why` y `## What Changes`. Si falta algo, no se delega.
 
+### Modo de ejecución al iniciar el change
+
+Antes de cualquier descubrimiento o propuesta, el `@architect` pregunta al usuario, a través de un solo menú de selección de OpenCode (`question` tool), si ejecutar en modo **automatic** o **assisted**, con una respuesta libre siempre disponible. El architect no avanza al descubrimiento ni a la propuesta hasta que el usuario responde.
+
+- **automatic:** el architect ejecuta el pipeline sin preguntar en cada handoff de agente, salvo que llegue a un bloqueo material que no pueda resolver desde artefactos aprobados o contexto del repositorio; entonces detiene el pipeline y reporta el bloqueo sin inventar una decisión.
+- **assisted:** el architect pregunta y espera al usuario en un handoff de agente cuando queda una duda material que necesita aclaración, y prosigue sin prompt cuando la siguiente tarea está clara.
+- **Modo ya nombrado:** si la solicitud del usuario ya selecciona automatic o assisted, el architect lo honra sin volver a preguntar.
+- **No es aprobación de diseño:** elegir el modo de ejecución no sustituye la aprobación final del diseño; tras seleccionar el modo, el architect prepara la propuesta y el diseño y solicita la aprobación única del usuario antes de que inicie cualquier agente.
+
 ### Aprobar el diseño
 
 El `@architect` presenta el diseño con el menú de selección de OpenCode. Cualquier respuesta de aprobación ("sí", "adelante", "hazlo" o la opción del menú) vale; no hay que escribir una palabra concreta. Tras esa aprobación no hay aprobaciones intermedias.

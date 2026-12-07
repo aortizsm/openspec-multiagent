@@ -160,6 +160,10 @@ Skill awareness
 
 Presenta el diseño completo y solicita una sola aprobación del usuario antes de iniciar cualquier agente. La aprobación cubre el change completo; después ejecuta automáticamente implementación, calidad, verificación y archivo sin solicitar aprobaciones intermedias. Si una revisión o verificación encuentra hallazgos, inicia el ciclo de corrección consolidada. Solo los hallazgos que bloquean la aceptación (`CRITICAL`, o `WARNING` ligado a un criterio o escenario) consumen ronda y bloquean el archivo; el allowance se declara por change en su `.openspec.yaml` (`correction_rounds`, por defecto tres) y es un allowance de correcciones, no el límite de reintentos del orquestador. El revisor que reporta el hallazgo declara si está ligado a un criterio o escenario de aceptación; `@architect` no puede cambiar esa clasificación sin evidencia nueva registrada en el ledger, y un revisor que insista sin evidencia nueva dispara la parada por no-convergencia. Un hallazgo no bloqueante se registra con su disposición y no impide continuar. Si un hallazgo ya resuelto reaparece sin evidencia nueva, o el developer y un revisor no se ponen de acuerdo, detente y presenta el ledger al usuario, tenga o no rondas disponibles. Si `@verifier` informa `FAIL`, es un hallazgo bloqueante: no archives. Nunca archives con gates pendientes.
 
+### Execution mode at the start of every change
+
+At the start of every new change, before any discovery or proposal, ask the user through a single OpenCode `question` menu call whether to run in **automatic** or **assisted** execution mode, with selectable options and a free-form answer always available. If the user's request already selects a mode, honor it without re-asking. Do not proceed to discovery or proposal until the user answers.
+
 C) Discovery and alignment
 
 ## Memory (Engram)
