@@ -637,28 +637,6 @@ A diff that matches any risk glob MUST escalate a `standard` profile to `strict`
 - **THEN** the orchestrator throws the hard error `"lite profile prohibited for changes touching risk paths: <globs>. Use standard or strict."`
 - **THEN** no agents are invoked
 
-### Requirement: Profile-specific DAG composition
-Each profile MUST compose the agent DAG it defines: `lite` runs `developer` → `code-reviewer` (unified clean-code and security checklist) → `verifier` and MUST NOT invoke `test-engineer`, `doc-writer`, or `security-reviewer`; `standard` runs `developer` → `[test-engineer ∥ doc-writer]` → `[code-reviewer ∥ security-reviewer ∥ verifier]`; `strict` runs `developer` → `[test-engineer ∥ doc-writer]` → `[code-reviewer ∥ security-reviewer ∥ verifier]`.
-
-#### Scenario: lite profile runs developer → code-reviewer → verifier
-- **WHEN** the effective profile is `lite`
-- **THEN** the agent order is `developer` → `code-reviewer` → `verifier`
-- **THEN** `code-reviewer` runs a unified clean-code and security checklist (single reviewer)
-- **THEN** `test-engineer`, `doc-writer`, and `security-reviewer` are not invoked
-
-#### Scenario: standard profile runs developer → test-engineer(gap-filler) → parallel reviewers+verifier
-- **WHEN** the effective profile is `standard`
-- **THEN** `test-engineer` (mode: gap-filler) and `doc-writer` run concurrently after `developer`
-- **THEN** `[code-reviewer ∥ security-reviewer ∥ verifier]` starts only after both complete
-- **THEN** `test-engineer` only fills gaps per the coverage map
-- **THEN** when the coverage map is complete and `test-engineer` is omitted, `doc-writer` still runs
-
-#### Scenario: strict profile runs developer → test-engineer(full) → parallel reviewers+verifier
-- **WHEN** the effective profile is `strict`
-- **THEN** `test-engineer` (mode: full) and `doc-writer` run concurrently after `developer`
-- **THEN** `[code-reviewer ∥ security-reviewer ∥ verifier]` starts only after both complete
-- **THEN** `test-engineer` writes full scenario coverage (not just gaps)
-
 ### Requirement: Coverage-map gap-filler
 `parseCoverageMap` MUST read the coverage table from `tasks.md` with columns `Scenario`, `Test File`, `Test Case`, and `Status`, where `Status` is `covered` or `no-deterministic-test` (the latter requiring an architect approval note). When every scenario is covered the `standard` profile MUST omit `test-engineer`; when gaps exist `test-engineer` MUST be invoked with the gaps as input and write tests only for the uncovered scenarios.
 
@@ -692,3 +670,30 @@ Every profile MUST satisfy the same quality gates: the `@verifier` MUST run the 
 - **THEN** the verifier receives the same scenarios bundle
 - **THEN** the verifier runs the same commands
 - **THEN** the verifier reports per-scenario `PASS`/`FAIL`/`UNVERIFIABLE`
+
+### Requirement: Profile DAG composition
+
+Each profile MUST compose the agent DAG it defines: `lite` runs `developer` → `doc-writer` → `code-reviewer` (unified clean-code and security checklist) → `verifier` and MUST NOT invoke `test-engineer` or `security-reviewer`; `standard` runs `developer` → `[test-engineer ∥ doc-writer]` → `[code-reviewer ∥ security-reviewer ∥ verifier]`; `strict` runs `developer` → `[test-engineer ∥ doc-writer]` → `[code-reviewer ∥ security-reviewer ∥ verifier]`. Documentation is never skipped by a profile.
+
+#### Scenario: lite runs documentation without tests
+
+- **WHEN** the effective profile is `lite`
+- **THEN** the agent order is `developer` → `doc-writer` → `code-reviewer` → `verifier`
+- **THEN** `test-engineer` and `security-reviewer` are not invoked
+
+#### Scenario: standard runs tests and documentation concurrently
+
+- **WHEN** the effective profile is `standard`
+- **THEN** `test-engineer` (mode: gap-filler) and `doc-writer` run concurrently after `developer`
+- **THEN** `[code-reviewer ∥ security-reviewer ∥ verifier]` starts only after both complete
+
+#### Scenario: strict runs tests and documentation concurrently
+
+- **WHEN** the effective profile is `strict`
+- **THEN** `test-engineer` (mode: full) and `doc-writer` run concurrently after `developer`
+- **THEN** `[code-reviewer ∥ security-reviewer ∥ verifier]` starts only after both complete
+
+#### Scenario: Coverage skip never drops documentation
+
+- **WHEN** the `standard` profile omits `test-engineer` because the coverage map is complete
+- **THEN** `doc-writer` still runs before the parallel reviews

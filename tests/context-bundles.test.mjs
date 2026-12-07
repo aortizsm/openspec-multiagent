@@ -73,6 +73,23 @@ function writeTempChange() {
       "",
     ].join("\n"),
   );
+  mkdirSync(join(changeDir, "specs", "documentation-writer"), { recursive: true });
+  writeFileSync(
+    join(changeDir, "specs", "documentation-writer", "spec.md"),
+    [
+      "# Spec Delta",
+      "",
+      "## ADDED Requirements",
+      "",
+      "### Requirement: Document touched capabilities",
+      "The system MUST document every capability touched by a change.",
+      "",
+      "#### Scenario: documentation-writer guide exists",
+      "- **WHEN** a touched capability has an existing guide",
+      "- **THEN** the guide is updated in place without renaming",
+      "",
+    ].join("\n"),
+  );
 }
 
 function cleanupTempChange() {
@@ -171,9 +188,9 @@ async function runTests() {
     });
 
     await test("doc-writer bundle: includes existing guide content when a touched capability has a guide", async () => {
-      // The change "doc-writer-always-in-flow" touches the documentation-writer
-      // capability, which already has docs/guides/documentation-writer.md.
-      const bundle = lib.buildDocWriterBundle("doc-writer-always-in-flow", "", []);
+      // TMP_CHANGE also touches documentation-writer, which already has
+      // docs/guides/documentation-writer.md; the bundle must include that guide.
+      const bundle = lib.buildDocWriterBundle(TMP_CHANGE, "", []);
       assert.ok(bundle.includes("### touched capabilities"), "should list touched capabilities");
       assert.ok(bundle.includes("specs/documentation-writer"), "should name the touched capability");
       assert.ok(bundle.includes("docs/guides/documentation-writer.md"), "should reference the existing guide");
@@ -185,7 +202,7 @@ async function runTests() {
     });
 
     await test("doc-writer bundle: reports when a touched capability has no guide yet", async () => {
-      // TMP_CHANGE only touches `feature`, which has no docs/guides/feature.md
+      // TMP_CHANGE touches `feature` too, which has no docs/guides/feature.md yet.
       const bundle = lib.buildDocWriterBundle(TMP_CHANGE, "", []);
       assert.ok(bundle.includes("feature"), "should name the touched capability");
       assert.ok(bundle.includes("does not exist yet; create it"), "should note missing guide");
