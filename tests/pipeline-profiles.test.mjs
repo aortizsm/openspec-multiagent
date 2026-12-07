@@ -88,17 +88,26 @@ async function runTests() {
       assert.ok(result.stdout.includes("3. code-reviewer ∥ security-reviewer ∥ verifier"), "reviews after the group");
     });
 
-    // 2. Lite profile runs developer -> code-reviewer(unified) -> verifier.
-    await test("lite profile: developer -> code-reviewer(unified) -> verifier, no security-reviewer", async () => {
+    // 2. Lite profile runs developer -> doc-writer -> code-reviewer(unified) -> verifier.
+    await test("lite profile: developer -> doc-writer -> code-reviewer(unified) -> verifier, no test-engineer/security-reviewer", async () => {
       writeTempChange("x-pipeline: lite");
       const result = runDryRun();
       assert.strictEqual(result.status, 0, result.stderr);
       assert.ok(result.stdout.includes("profile: lite"), "should report lite");
-      assert.ok(result.stdout.includes("developer (sequential)"), "lite includes developer");
+      assert.ok(result.stdout.includes("developer (sequential)"), "lite includes developer first");
+      assert.ok(result.stdout.includes("doc-writer (sequential)"), "lite runs doc-writer after developer");
       assert.ok(result.stdout.includes("code-reviewer (unified clean-code + security)"), "unified reviewer");
       assert.ok(!result.stdout.includes("security-reviewer"), "lite must not run security-reviewer");
       assert.ok(!result.stdout.includes("test-engineer"), "lite must not run test-engineer");
-      assert.ok(!result.stdout.includes("doc-writer"), "lite must not run doc-writer");
+      // Phase order: developer -> doc-writer -> unified reviewer
+      const developerPos = result.stdout.indexOf("developer (sequential)");
+      const docWriterPos = result.stdout.indexOf("doc-writer (sequential)");
+      const reviewerPos = result.stdout.indexOf("code-reviewer (unified clean-code + security)");
+      assert.ok(developerPos >= 0, "developer phase is present");
+      assert.ok(docWriterPos >= 0, "doc-writer phase is present");
+      assert.ok(reviewerPos >= 0, "unified reviewer phase is present");
+      assert.ok(developerPos < docWriterPos, "doc-writer runs after developer");
+      assert.ok(docWriterPos < reviewerPos, "unified reviewer runs after doc-writer");
     });
 
     // 3. Strict profile keeps the full DAG.

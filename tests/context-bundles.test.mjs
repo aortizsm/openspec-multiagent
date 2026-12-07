@@ -147,15 +147,48 @@ async function runTests() {
       assert.ok(bundle.includes("npm test"), "should include the test command");
     });
 
-    await test("doc-writer bundle: includes touched capability scenarios, design decisions, diff, guides, standard pointer", async () => {
+    await test("doc-writer bundle: touched capabilities section with guide content and update-in-place rule", async () => {
       const bundle = lib.buildDocWriterBundle(TMP_CHANGE, "SCOUT-CACHE", []);
       assert.ok(bundle.includes("#### Scenario: login works"), "should include spec scenarios");
       assert.ok(bundle.includes("executive_summary"), "should include design decisions");
-      assert.ok(bundle.includes("Summary line."), "should include design decision content");
       assert.ok(bundle.includes("content standard"), "should point to the content standard");
       assert.ok(bundle.includes("docs/README.md"), "should point to docs/README.md");
-      assert.ok(bundle.includes("existing guides"), "should list existing guides");
-      assert.ok(bundle.includes("agent-workflow.md"), "should list an existing guide");
+      // Touched capabilities derived from specs/feature/spec.md
+      assert.ok(bundle.includes("### touched capabilities"), "should list touched capabilities");
+      assert.ok(bundle.includes("feature"), "should name the touched capability");
+      // Content of an existing guide (agent-workflow.md exists)
+      assert.ok(bundle.includes("Update rule:"), "should state the update-in-place/create rule");
+      assert.ok(bundle.includes("Never rename a guide"), "should state never rename");
+      assert.ok(bundle.includes("Prune"), "should state the prune-removed-behavior rule");
+      assert.ok(bundle.includes("Root README.md is @developer's surface"), "should state root README boundary");
+      // Guide content precedes the diff (diff trimmed first under budget pressure)
+      const guideIndex = bundle.indexOf("### touched capabilities");
+      const diffIndex = bundle.indexOf("### diff");
+      assert.ok(guideIndex >= 0, "touched capabilities section present");
+      assert.ok(diffIndex >= 0, "diff section present");
+      assert.ok(guideIndex < diffIndex, "guide content ahead of diff");
+      assert.ok(Buffer.byteLength(bundle, "utf8") <= BUNDLE_BUDGET, "doc-writer bundle must be <= 60 KB");
+    });
+
+    await test("doc-writer bundle: includes existing guide content when a touched capability has a guide", async () => {
+      // The change "doc-writer-always-in-flow" touches the documentation-writer
+      // capability, which already has docs/guides/documentation-writer.md.
+      const bundle = lib.buildDocWriterBundle("doc-writer-always-in-flow", "", []);
+      assert.ok(bundle.includes("### touched capabilities"), "should list touched capabilities");
+      assert.ok(bundle.includes("specs/documentation-writer"), "should name the touched capability");
+      assert.ok(bundle.includes("docs/guides/documentation-writer.md"), "should reference the existing guide");
+      assert.ok(bundle.includes("Gestiona la documentación de cada change"), "should include the existing guide content");
+      assert.ok(bundle.includes("Update rule:"), "should state the update-in-place rule");
+      assert.ok(bundle.includes("Never rename a guide"), "should state never rename");
+      assert.ok(bundle.includes("Prune"), "should state the prune rule");
+      assert.ok(Buffer.byteLength(bundle, "utf8") <= BUNDLE_BUDGET, "doc-writer bundle must be <= 60 KB");
+    });
+
+    await test("doc-writer bundle: reports when a touched capability has no guide yet", async () => {
+      // TMP_CHANGE only touches `feature`, which has no docs/guides/feature.md
+      const bundle = lib.buildDocWriterBundle(TMP_CHANGE, "", []);
+      assert.ok(bundle.includes("feature"), "should name the touched capability");
+      assert.ok(bundle.includes("does not exist yet; create it"), "should note missing guide");
       assert.ok(Buffer.byteLength(bundle, "utf8") <= BUNDLE_BUDGET, "doc-writer bundle must be <= 60 KB");
     });
 
@@ -163,7 +196,6 @@ async function runTests() {
       const hugeDiff = makeLargeDiff(400);
       assert.ok(hugeDiff.length > BUNDLE_BUDGET, "fixture diff should exceed the budget");
       const bundle = lib.buildDocWriterBundle(TMP_CHANGE, "", []);
-      // Inject a large diff by monkeypatching is not possible; instead verify the summarised path exists via code-reviewer already covered.
       assert.ok(Buffer.byteLength(bundle, "utf8") <= BUNDLE_BUDGET, "doc-writer bundle must be <= 60 KB");
     });
 

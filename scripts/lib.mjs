@@ -1472,7 +1472,12 @@ export function readPreviousFindings(changeName) {
   return findings;
 }
 
-/** Build doc-writer bundle: touched capabilities + spec scenarios, design decisions, diff (or summary + file list), existing guides of touched capabilities, and the content standard pointer. Budget: 60 KB, enforced as a hard cap. */
+/** Build doc-writer bundle: spec scenarios, design decisions, touched
+ *  capabilities with their existing guide content (update-in-place/create
+ *  rule included), the content standard pointer, scout cache, previous
+ *  findings, and finally the diff (trimmed first under budget pressure).
+ *  Budget: 60 KB hard cap; guide content is placed before the diff so a
+ *  large diff is summarised rather than the guide being cut. */
 export function buildDocWriterBundle(changeName, scoutCache, previousFindings) {
   const changeDir = join(REPO_DIR, "openspec", "changes", changeName);
   const BUDGET = 60 * 1024;
@@ -1480,7 +1485,7 @@ export function buildDocWriterBundle(changeName, scoutCache, previousFindings) {
 
   parts.push(...docWriterSpecScenarios(changeDir));
   parts.push(...docWriterDesignDecisions(changeDir));
-  parts.push(...docWriterExistingGuides());
+  parts.push(...docWriterTouchedCapabilities(changeName));
   parts.push(`### content standard\nSee docs/README.md: five-part guide standard (what it does, commands and options with runnable examples, how to verify, common errors with fixes, Mermaid flow diagram). Mermaid is the docs/ diagram convention; ASCII stays in prompts.`);
 
   if (scoutCache) parts.push(`### repo-scout cache\n${scoutCache}`);
@@ -1499,6 +1504,35 @@ export function buildDocWriterBundle(changeName, scoutCache, previousFindings) {
 
   // Hard cap: never exceed the 60 KB role-bundle budget.
   return clampToBudget(parts.join("\n\n"), BUDGET);
+}
+
+/** Touched capabilities section: lists each touched capability and, when
+ *  docs/guides/<capability>.md exists, its content; says explicitly when a
+ *  touched capability has no guide yet; states the update-in-place rule,
+ *  never rename, prune removed behavior, and the root README boundary. */
+function docWriterTouchedCapabilities(changeName) {
+  const parts = [];
+  const capabilities = touchedCapabilities(changeName);
+  if (capabilities.length === 0) return parts;
+
+  const guidesDir = join(REPO_DIR, "docs", "guides");
+  const lines = [`### touched capabilities`];
+  lines.push(`The change touches these capabilities: ${capabilities.join(", ")}.`);
+  lines.push(`Update rule: if docs/guides/<capability>.md exists, update it in place and keep its sections; if it does not exist, create it with the five-part standard from docs/README.md. Never rename a guide. Prune text that describes removed behavior. Root README.md is @developer's surface: @doc-writer writes only under docs/.`);
+
+  for (const capability of capabilities) {
+    const guideBase = capability.split("/").pop();
+    const guidePath = join(guidesDir, `${guideBase}.md`);
+    lines.push(`\n#### ${capability}`);
+    if (existsSync(guidePath)) {
+      lines.push(`Guide: ${guidePath}`);
+      lines.push(readFileSync(guidePath, "utf8"));
+    } else {
+      lines.push(`Guide: ${guidePath} — does not exist yet; create it with the five-part standard.`);
+    }
+  }
+  parts.push(lines.join("\n"));
+  return parts;
 }
 
 /** Scenario sections for the specs of a change's capabilities. */
@@ -1521,20 +1555,6 @@ function docWriterDesignDecisions(changeDir) {
   if (!existsSync(designPath)) return parts;
   const decisions = extractDesignDecisions(readFileSync(designPath, "utf8"));
   if (decisions) parts.push(`### design.md (decisions)\n${decisions}`);
-  return parts;
-}
-
-/** Pointers to the existing capability guides. */
-function docWriterExistingGuides() {
-  const parts = [];
-  const guidesDir = join(REPO_DIR, "docs", "guides");
-  if (!existsSync(guidesDir)) return parts;
-  const guideFiles = readdirSync(guidesDir, { withFileTypes: true })
-    .filter((d) => d.isFile() && d.name.endsWith(".md"))
-    .map((d) => d.name);
-  if (guideFiles.length > 0) {
-    parts.push(`### existing guides\n${guideFiles.join("\n")}`);
-  }
   return parts;
 }
 
@@ -1588,6 +1608,45 @@ export function findSpecMarkdownFiles(specsDir) {
     for (const entry of entries) results.push(entry);
   } catch (e) { console.error(`Warning: could not list spec files: ${e.message}`); }
   return results;
+}
+
+/** Capabilities touched by a change: the directories under
+ *  openspec/changes/<change>/specs/ that contain a spec.md, deterministically
+ *  sorted, empty array when there is no delta (skip_specs or no specs dir). */
+export function touchedCapabilities(changeName, projectRoot = REPO_DIR) {
+  const changeDir = join(projectRoot, "openspec", "changes", changeName);
+  const specsDir = join(changeDir, "specs");
+  if (!existsSync(specsDir)) return [];
+  const capabilities = new Set();
+  for (const specFile of findSpecMarkdownFiles(specsDir)) {
+    capabilities.add(dirname(specFile));
+  }
+  return Array.from(capabilities).sort();
+}
+
+/** DOC-COVERAGE gate: after a doc-writer PASS with a non-empty touched list,
+ *  every touched capability must appear in verdict.coverage. Returns { ok: true }
+ *  when coverage is complete (or the touched list is empty, i.e. skip_specs),
+ *  otherwise { ok: false, missing: [...], finding: {...} }. A non-array
+ *  coverage never throws; it yields a DOC-COVERAGE finding listing every
+ *  touched capability as missing. */
+export function checkDocCoverage(changeName, verdict, projectRoot = REPO_DIR) {
+  const touched = touchedCapabilities(changeName, projectRoot);
+  if (touched.length === 0) return { ok: true };
+  const coverage = verdict.coverage;
+  if (!Array.isArray(coverage)) {
+    return {
+      ok: false,
+      missing: touched,
+      finding: { id: 'DOC-COVERAGE', severity: 'WARNING', status: 'open', evidence: 'verdict.coverage must be an array of {capability, guide, action, reason}' },
+    };
+  }
+  const coveredCapabilities = new Set(coverage.map((entry) => entry.capability).filter(Boolean));
+  const missing = touched.filter((cap) => !coveredCapabilities.has(cap));
+  if (missing.length > 0) {
+    return { ok: false, missing, finding: { id: 'DOC-COVERAGE', severity: 'WARNING', status: 'open', evidence: `Missing coverage for touched capabilities: ${missing.join(", ")}` } };
+  }
+  return { ok: true };
 }
 
 /** Default risk globs for profile escalation. */

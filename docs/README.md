@@ -22,9 +22,11 @@ guía; todo lo que queda fuera de estos marcadores se conserva.
 - [Rollback automático (auto-rollback)](guides/auto-rollback.md) — Crea checkpoints con commits y restaura el árbol de trabajo cuando una fase del pipeline falla.
 - [Servidores MCP (configure-mcp-servers)](guides/configure-mcp-servers.md) — Configura las entradas MCP que usan los agentes en OpenCode con la forma V2 `mcp.servers.<name>`.
 - [Bundles de contexto (context-bundle)](guides/context-bundle.md) — Entrega a cada agente el contexto de su rol sin que relea todo el repositorio, con un presupuesto de 60 KB.
+- [Documentación por capacidad (documentation-writer)](guides/documentation-writer.md) — Gestiona la documentación de cada change: el agente `@doc-writer` actualiza o crea una guía por capacidad tocada, regenera el índice y la referencia de comandos, y declara una cobertura que el orquestador exige.
 - [Guía de verificación independiente](guides/independent-verification.md) — Para ver el flujo completo y los límites de los nueve agentes del repositorio, consulta la [guía del workflow de agentes](agent-workflow.md).
 - [Flujo multiagente (multiagent-workflow)](guides/multiagent-workflow.md) — Define cómo trabaja el equipo de agentes sobre un change de OpenSpec, desde el diseño y la aprobación única hasta la verificación y el archivado.
 - [Orquestador (orchestrate-refactor)](guides/orchestrate-refactor.md) — Ejecuta el pipeline multiagente de un change sin intervención manual, con perfiles, checkpoints, ledger gate y archivado.
+- [Revisiones paralelas (parallel-reviews)](guides/parallel-reviews.md) — Explica cómo el `@architect` ejecuta las revisiones de código y seguridad en paralelo después de la fase de tests y documentación, y qué ocurre cuando una revisión falla.
 - [Wizard de instalación (setup-wizard)](guides/setup-wizard.md) — Prepara el entorno del flujo multiagente en este repositorio y en el proyecto destino.
 
 <!-- docs:index:end -->
@@ -120,3 +122,7 @@ La referencia completa y canónica es este archivo (`docs/README.md`); el agente
 | `docs/CHANGELOG.md` (línea de índice) | `@doc-writer` | Cuando el change es visible para el usuario |
 
 `@developer` no escribe guías ni entradas de changelog; esa tarea es de `@doc-writer`.
+
+## Documentación obligatoria en todos los perfiles
+
+`@doc-writer` es invocado por `@architect` en cada cambio que altera comportamiento, configuración o uso, en todos los perfiles de pipeline (`lite`, `standard` y `strict`). El perfil `lite` solo omite `@test-engineer` y `@security-reviewer`; nunca omite `@doc-writer`. El `README.md` raíz pertenece a `@developer`: `@doc-writer` escribe únicamente bajo `docs/`.

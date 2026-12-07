@@ -358,6 +358,186 @@ async function runTests() {
     }
   });
 
+  // Test 11b: DOC-COVERAGE gate - missing coverage fails
+  await test("doc coverage: missing coverage for a touched capability fails", async () => {
+    const root = mkdtempSync(join(tmpdir(), "osm-doccov-"));
+    try {
+      const changeDir = createTestChange(root);
+      initGit(root);
+
+      const lib = await import("file://" + libPath);
+      // `feature` is touched (specs/feature/spec.md exists) but no coverage entry
+      const verdict = {
+        agent: "doc-writer",
+        verdict: "PASS",
+        coverage: [],
+        findings: [],
+        summary: "docs done",
+      };
+      const result = lib.checkDocCoverage("test-change", verdict, root);
+      assert.strictEqual(result.ok, false);
+      assert.ok(result.missing.some((m) => m.endsWith("specs/feature")));
+      assert.strictEqual(result.finding.id, "DOC-COVERAGE");
+      assert.strictEqual(result.finding.severity, "WARNING");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // Test 11c: DOC-COVERAGE gate - complete coverage passes
+  await test("doc coverage: complete coverage passes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "osm-doccov2-"));
+    try {
+      const changeDir = createTestChange(root);
+      initGit(root);
+
+      const lib = await import("file://" + libPath);
+      const touched = lib.touchedCapabilities("test-change", root);
+      assert.ok(touched.length > 0, "fixture change must touch a capability");
+      const verdict = {
+        agent: "doc-writer",
+        verdict: "PASS",
+        coverage: touched.map((cap) => {
+          const guideBase = cap.split("/").pop();
+          return {
+            capability: cap,
+            guide: `docs/guides/${guideBase}.md`,
+            action: "updated",
+            reason: "capability guide updated in place",
+          };
+        }),
+        findings: [],
+        summary: "docs done",
+      };
+      const result = lib.checkDocCoverage("test-change", verdict, root);
+      assert.strictEqual(result.ok, true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // Test 11d: DOC-COVERAGE gate - empty touched list (skip_specs) does not enforce
+  await test("doc coverage: empty touched list is not enforced", async () => {
+    const root = mkdtempSync(join(tmpdir(), "osm-doccov3-"));
+    try {
+      const changeDir = createTestChange(root);
+      initGit(root);
+      // Remove specs dir to simulate skip_specs / no delta
+      rmSync(join(changeDir, "specs"), { recursive: true, force: true });
+
+      const lib = await import("file://" + libPath);
+      assert.deepStrictEqual(lib.touchedCapabilities("test-change", root), []);
+      const verdict = {
+        agent: "doc-writer",
+        verdict: "PASS",
+        coverage: [],
+        findings: [],
+        summary: "no docs needed",
+      };
+      const result = lib.checkDocCoverage("test-change", verdict, root);
+      assert.strictEqual(result.ok, true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // Test 11e: DOC-COVERAGE gate - not-applicable entries count as covered
+  await test("doc coverage: not-applicable entries count as covered", async () => {
+    const root = mkdtempSync(join(tmpdir(), "osm-doccov4-"));
+    try {
+      const changeDir = createTestChange(root);
+      initGit(root);
+
+      const lib = await import("file://" + libPath);
+      const touched = lib.touchedCapabilities("test-change", root);
+      assert.ok(touched.length > 0, "fixture change must touch a capability");
+      const verdict = {
+        agent: "doc-writer",
+        verdict: "PASS",
+        coverage: touched.map((cap) => ({
+          capability: cap,
+          guide: `docs/guides/${cap.split("/").pop()}.md`,
+          action: "not-applicable",
+          reason: "no user-facing behavior to document for this capability",
+        })),
+        findings: [],
+        summary: "docs done",
+      };
+      const result = lib.checkDocCoverage("test-change", verdict, root);
+      assert.strictEqual(result.ok, true, "not-applicable coverage entries satisfy the gate");
+      assert.ok(!result.missing, "no missing capabilities when all are declared not-applicable");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // Test 11f: DOC-COVERAGE gate - string coverage does not throw and fails
+  await test("doc coverage: string coverage fails with DOC-COVERAGE finding and does not throw", async () => {
+    const root = mkdtempSync(join(tmpdir(), "osm-doccov5-"));
+    try {
+      const changeDir = createTestChange(root);
+      initGit(root);
+
+      const lib = await import("file://" + libPath);
+      const touched = lib.touchedCapabilities("test-change", root);
+      assert.ok(touched.length > 0, "fixture change must touch a capability");
+      const verdict = { agent: "doc-writer", verdict: "PASS", coverage: "not-an-array", findings: [], summary: "docs done" };
+      const result = lib.checkDocCoverage("test-change", verdict, root);
+      assert.strictEqual(result.ok, false);
+      assert.strictEqual(result.finding.id, "DOC-COVERAGE");
+      assert.strictEqual(result.finding.severity, "WARNING");
+      assert.strictEqual(result.finding.status, "open");
+      assert.deepStrictEqual(result.missing, touched);
+      assert.match(result.finding.evidence, /array of \{capability, guide, action, reason\}/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // Test 11g: DOC-COVERAGE gate - object coverage does not throw and fails
+  await test("doc coverage: object coverage fails with DOC-COVERAGE finding and does not throw", async () => {
+    const root = mkdtempSync(join(tmpdir(), "osm-doccov6-"));
+    try {
+      const changeDir = createTestChange(root);
+      initGit(root);
+
+      const lib = await import("file://" + libPath);
+      const touched = lib.touchedCapabilities("test-change", root);
+      assert.ok(touched.length > 0, "fixture change must touch a capability");
+      const verdict = { agent: "doc-writer", verdict: "PASS", coverage: { capability: "whatever" }, findings: [], summary: "docs done" };
+      const result = lib.checkDocCoverage("test-change", verdict, root);
+      assert.strictEqual(result.ok, false);
+      assert.strictEqual(result.finding.id, "DOC-COVERAGE");
+      assert.strictEqual(result.finding.severity, "WARNING");
+      assert.strictEqual(result.finding.status, "open");
+      assert.deepStrictEqual(result.missing, touched);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // Test 11h: DOC-COVERAGE gate - null coverage does not throw and fails
+  await test("doc coverage: null coverage fails with DOC-COVERAGE finding and does not throw", async () => {
+    const root = mkdtempSync(join(tmpdir(), "osm-doccov7-"));
+    try {
+      const changeDir = createTestChange(root);
+      initGit(root);
+
+      const lib = await import("file://" + libPath);
+      const touched = lib.touchedCapabilities("test-change", root);
+      assert.ok(touched.length > 0, "fixture change must touch a capability");
+      const verdict = { agent: "doc-writer", verdict: "PASS", coverage: null, findings: [], summary: "docs done" };
+      const result = lib.checkDocCoverage("test-change", verdict, root);
+      assert.strictEqual(result.ok, false);
+      assert.strictEqual(result.finding.id, "DOC-COVERAGE");
+      assert.strictEqual(result.finding.severity, "WARNING");
+      assert.strictEqual(result.finding.status, "open");
+      assert.deepStrictEqual(result.missing, touched);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   // saveGate targets the repository (lib.mjs REPO_DIR is fixed); remove the
   // fixture change it creates so the test never pollutes the working tree.
   rmSync(join(PROJECT_ROOT, "openspec", "changes", "test-change"), { recursive: true, force: true });

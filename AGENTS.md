@@ -118,13 +118,13 @@ El usuario aprueba el diseño una sola vez, antes de que cualquier agente ejecut
 @developer  →  [@test-engineer ∥ @doc-writer]  →  [@code-reviewer + @security-reviewer + @verifier]  →  @architect archiva
 ```
 
+En el perfil `lite` se invoca `@developer → @doc-writer → @code-reviewer → @verifier`; `lite` omite solo `@test-engineer` y `@security-reviewer`, nunca `@doc-writer`.
+
 Si el cambio incluye UI/UX, se inserta `@ux-designer` antes de `@developer`:
 
 ```
 @ux-designer  →  @developer  →  [@test-engineer ∥ @doc-writer]  →  [@code-reviewer + @security-reviewer + @verifier]  →  @architect archiva
 ```
-
-En el perfil `lite` no se invoca ni `@test-engineer` ni `@doc-writer`; el loop es `@developer → @code-reviewer → @verifier`.
 
 Si cualquier agente de calidad devuelve cambios, `@developer` corrige y el flujo completo de calidad se repite: primero `@test-engineer`, después ambos revisores en paralelo. Una falla durante la verificación también requiere repetir las fases desde `@developer`.
 
@@ -176,7 +176,7 @@ La caché de `@repo-scout` se reutiliza por HEAD en `.opencode/cache/scout-<HEAD
 
 El perfil se declara por change en `.openspec.yaml` (`x-pipeline`, por defecto `standard`) y los globs de riesgo en `x-risk_globs`.
 
-- `lite`: `developer` → `code-reviewer` (revisión unificada de código limpio + seguridad) → `verifier`; no ejecuta `test-engineer` ni `doc-writer`.
+- `lite`: `developer` → `doc-writer` → `code-reviewer` (unified clean-code + security review) → `verifier`; no ejecuta `test-engineer` ni `security-reviewer`.
 - `standard`: `developer` → `[test-engineer ∥ doc-writer]` → `[code-reviewer ∥ security-reviewer ∥ verifier]` (gap-filler vs full coverage).
 - `strict`: `developer` → `[test-engineer ∥ doc-writer]` → `[code-reviewer ∥ security-reviewer ∥ verifier]` (full coverage).
 
@@ -186,7 +186,7 @@ Un diff que toque un glob de riesgo escala `standard` a `strict` y es un error d
 
 `@test-engineer` es **automático**: siempre corre después de `@developer` para escribir tests unitarios e integración desde los scenarios del spec. Complementa los tests de `@developer` cubriendo edge cases y scenarios que el developer podría haber pasado por alto.
 
-`@doc-writer` es **automático**: corre en paralelo con `@test-engineer` después de `@developer` en los perfiles `standard` y `strict`, nunca en `lite`. Escribe solo bajo `docs/**` y nunca afirma un resultado de verificación: deja `## Evidencia` como `Pendiente de verificación independiente.` y `@architect` lo cierra tras `@verifier`.
+`@doc-writer` es **automático**: corre en paralelo con `@test-engineer` después de `@developer` en los perfiles `standard` y `strict`, y serially después de `@developer` en `lite` (antes de las revisiones); `lite` solo omite `@test-engineer` y `@security-reviewer`. Escribe solo bajo `docs/**` y nunca afirma un resultado de verificación: deja `## Evidencia` como `Pendiente de verificación independiente.` y `@architect` lo cierra tras `@verifier`.
 
 - `@code-reviewer` aprueba o pide cambios. Su verificacion de tests es obligatoria, pero **no** sustituye al `@verifier`.
 - `@security-reviewer` evalúa los 12 criterios de seguridad. Si encuentra hallazgos CRITICAL, el cambio no puede proceder hasta que se corrijan.

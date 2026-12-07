@@ -41,6 +41,7 @@ import {
   getEffectiveProfile,
   matchedRiskGlobs,
   parseCoverageMap,
+  checkDocCoverage,
 } from './lib.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -168,7 +169,7 @@ function loadOpenSpecConfig(changeName) {
 
 /** Agent DAG for each pipeline profile. */
 const PROFILE_DAGS = {
-  lite: { sequential: ['developer'], parallel: ['code-reviewer', 'verifier'] },
+  lite: { sequential: ['developer', 'doc-writer'], parallel: ['code-reviewer', 'verifier'] },
   standard: { sequential: ['developer'], concurrent: [['test-engineer', 'doc-writer']], parallel: ['code-reviewer', 'security-reviewer', 'verifier'] },
   strict: { sequential: ['developer'], concurrent: [['test-engineer', 'doc-writer']], parallel: ['code-reviewer', 'security-reviewer', 'verifier'] },
 };
@@ -571,6 +572,41 @@ async function runAgentWithGate(changeName, agent, telemetryInvocation, gateStar
     gateResult.verdict = 'UNVERIFIABLE';
     telemetryInvocation.gates.push(gateResult);
     return { unverifiable: true, verdict };
+  }
+
+  // DOC-COVERAGE gate: doc-writer must declare coverage for every touched
+  // capability when the touched list is non-empty. An empty list (skip_specs)
+  // is not enforced. A malformed verdict must not crash the orchestrator: a
+  // thrown check is recorded as a DOC-COVERAGE verdict failure (telemetry +
+  // blocked reviews) like any other gate failure.
+  if (agent === 'doc-writer' && verdict.verdict === 'PASS') {
+    let coverageCheck;
+    try {
+      coverageCheck = checkDocCoverage(changeName, verdict);
+    } catch (error) {
+      const coverageVerdict = {
+        ...verdict,
+        verdict: 'DOC-COVERAGE',
+        findings: [...(verdict.findings || []), { id: 'DOC-COVERAGE', severity: 'WARNING', status: 'open', evidence: error.message }],
+      };
+      console.error(`\n❌ ${agent}: DOC-COVERAGE check threw: ${error.message}`);
+      gateResult.verdict = 'DOC-COVERAGE';
+      gateResult.findings_count = coverageVerdict.findings?.length || 0;
+      telemetryInvocation.gates.push(gateResult);
+      return { verdictFailure: true, verdict: coverageVerdict };
+    }
+    if (!coverageCheck.ok) {
+      const coverageVerdict = {
+        ...verdict,
+        verdict: 'DOC-COVERAGE',
+        findings: [...(verdict.findings || []), coverageCheck.finding],
+      };
+      console.error(`\n❌ ${agent}: DOC-COVERAGE missing for: ${coverageCheck.missing.join(", ")}`);
+      gateResult.verdict = 'DOC-COVERAGE';
+      gateResult.findings_count = coverageVerdict.findings?.length || 0;
+      telemetryInvocation.gates.push(gateResult);
+      return { verdictFailure: true, verdict: coverageVerdict };
+    }
   }
 
   // PASS

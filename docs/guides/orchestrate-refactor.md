@@ -12,7 +12,7 @@ La composición por perfil es:
 
 | Perfil | DAG |
 |---|---|
-| `lite` | `developer` → `code-reviewer` (checklist unificado de código limpio y seguridad) → `verifier`. No ejecuta `test-engineer`, `security-reviewer` ni `doc-writer`. |
+| `lite` | `developer` → `doc-writer` → `code-reviewer` (checklist unificado de código limpio y seguridad) → `verifier`. No ejecuta `test-engineer` ni `security-reviewer`; la documentación nunca se omite. |
 | `standard` | `developer` → `[test-engineer ∥ doc-writer]` (test-engineer en modo gap-filler) → `[code-reviewer ∥ security-reviewer ∥ verifier]`. |
 | `strict` | `developer` → `[test-engineer ∥ doc-writer]` (cobertura completa) → `[code-reviewer ∥ security-reviewer ∥ verifier]`. |
 

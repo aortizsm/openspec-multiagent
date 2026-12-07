@@ -6,11 +6,14 @@ Forma parte de la [documentación del proyecto](../README.md).
 
 ## Qué hace la capacidad
 
-Define cómo trabaja el equipo de agentes sobre un change de OpenSpec: el `@architect` prepara el diseño, el usuario lo aprueba **una sola vez**, y después la implementación atraviesa fases de calidad y verificación antes del archivado. El bucle estándar es:
+Define cómo trabaja el equipo de agentes sobre un change de OpenSpec: el `@architect` prepara el diseño, el usuario lo aprueba **una sola vez**, y después la implementación atraviesa fases de calidad y verificación antes del archivado. La composición depende del perfil declarado en `.openspec.yaml`:
 
 ```text
-@developer → [@test-engineer ∥ @doc-writer] → [@code-reviewer ∥ @security-reviewer ∥ @verifier] → archive
+standard/strict: @developer → [@test-engineer ∥ @doc-writer] → [@code-reviewer ∥ @security-reviewer ∥ @verifier] → archive
+lite:            @developer → @doc-writer → [@code-reviewer ∥ @verifier] → archive
 ```
+
+`lite` omite solo `@test-engineer` y `@security-reviewer`; la documentación con `@doc-writer` se ejecuta en todos los perfiles. Si en `standard` se omite `@test-engineer` porque el mapa de cobertura está completo, `@doc-writer` sigue ejecutándose antes de las revisiones.
 
 Los ocho roles del flujo son:
 
@@ -19,10 +22,10 @@ Los ocho roles del flujo son:
 | `@architect` | Prepara proposal/design/tasks, pide la aprobación única, consolida hallazgos, valida y archiva. |
 | `@ux-designer` | Solo si hay UI/UX; wireframes ASCII y tokens antes de implementar. |
 | `@developer` | Implementa el change, aplica test-first cuando aporta y refina código limpio. |
-| `@test-engineer` | Cubre escenarios de la spec que falten, en paralelo con `@doc-writer`. |
-| `@doc-writer` | Escribe solo `docs/**`: guías, referencia de comandos y diagramas Mermaid. |
-| `@code-reviewer` | Revisa corrección y mantenibilidad con severidades. |
-| `@security-reviewer` | Evalúa los 12 criterios de seguridad. |
+| `@test-engineer` | Cubre escenarios de la spec que falten, en paralelo con `@doc-writer` en `standard`/`strict`. |
+| `@doc-writer` | Escribe solo `docs/**`: guías, referencia de comandos y diagramas Mermaid, en todos los perfiles; en serie en `lite`. |
+| `@code-reviewer` | Revisa corrección y mantenibilidad con severidades; en `lite` aplica además el checklist unificado de seguridad. |
+| `@security-reviewer` | Evalúa los 12 criterios de seguridad en `standard`/`strict`; `lite` no lo invoca. |
 | `@verifier` | Ejecuta los comandos reales y da veredicto por escenario. |
 
 Además existen dos agentes de apoyo opcionales, `@repo-scout` y `@diff-summarizer`, que no son fases obligatorias ni sustituyen ningún gate.
@@ -105,7 +108,7 @@ Deben aparecer `proposal.md`, `design.md`, `tasks.md` y `specs/`; tras una ejecu
 node scripts/orchestrate.mjs mi-change --dry-run
 ```
 
-Debe listar los agentes secuenciales, el grupo concurrente `[test-engineer ∥ doc-writer]` (en `standard`/`strict`) y el grupo paralelo de revisión y verificación.
+Debe listar los agentes secuenciales, el grupo concurrente `[test-engineer ∥ doc-writer]` (en `standard`/`strict`) y el grupo paralelo de revisión y verificación. En `lite` debe listar `developer` → `doc-writer` en serie y el grupo paralelo `[code-reviewer ∥ verifier]`.
 
 4. Ejecuta la suite del proyecto:
 
@@ -135,15 +138,18 @@ flowchart TD
     D -->|"sí"| E["@ux-designer"]
     D -->|"no"| F["@developer implementa"]
     E --> F
-    F --> G["[@test-engineer ∥ @doc-writer]"]
-    G --> H{"¿Ambos PASS?"}
-    H -->|"no"| I["Bundle de corrección a @developer"]
-    I --> F
-    H -->|"sí"| J["[@code-reviewer ∥ @security-reviewer ∥ @verifier]"]
-    J --> K{"¿Gates y verificación en verde?"}
-    K -->|"no"| I
-    K -->|"sí"| L["Ledger gate y openspec validate --strict"]
-    L --> M{"¿Sin hallazgos abiertos?"}
-    M -->|"no"| I
-    M -->|"sí"| N["@architect archiva el change"]
+    F --> G{"¿Perfil lite?"}
+    G -->|"sí"| H["@doc-writer en serie"]
+    G -->|"no"| I["[@test-engineer ∥ @doc-writer]"]
+    H --> J{"¿Fase previa PASS?"}
+    I --> J
+    J -->|"no"| K["Bundle de corrección a @developer"]
+    K --> F
+    J -->|"sí"| L["Grupo paralelo de revisión y verificación (en lite sin @security-reviewer)"]
+    L --> M{"¿Gates y verificación en verde?"}
+    M -->|"no"| K
+    M -->|"sí"| N["Ledger gate y openspec validate --strict"]
+    N --> O{"¿Sin hallazgos abiertos?"}
+    O -->|"no"| K
+    O -->|"sí"| P["@architect archiva el change"]
 ```

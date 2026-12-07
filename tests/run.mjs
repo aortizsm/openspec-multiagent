@@ -1507,6 +1507,36 @@ test("doc-writer prompt: verdict artifact contract", () => {
   assert.match(prompt, /findings/, "doc-writer verdict contract must include findings");
 });
 
+test("doc-writer prompt: resolved guides update-in-place rule", () => {
+  const prompt = readDocWriterPrompt();
+  assert.match(prompt, /Update in place:/, "prompt states update in place rule");
+  assert.match(prompt, /if .*docs\/guides\/<capability>\.md.*exists/, "prompt names existing guide update in place");
+  assert.match(prompt, /Never rename/, "prompt states never rename rule");
+  assert.match(prompt, /[Pp]rune/, "prompt states prune removed behavior");
+  assert.match(prompt, /repository root is `@developer`'s surface/, "prompt states root README boundary");
+  assert.match(prompt, /writes only under `docs\/`/, "prompt confines doc-writer to docs/");
+});
+
+test("doc-writer prompt: coverage verdict contract shape", () => {
+  const prompt = readDocWriterPrompt();
+  assert.match(prompt, /coverage/, "verdict contract includes coverage");
+  assert.match(prompt, /action.*updated.*created.*not-applicable|updated.*created.*not-applicable/, "coverage action enum present");
+  assert.match(prompt, /reason/, "coverage entries carry a reason");
+  assert.match(prompt, /capability/, "coverage entries name the capability");
+});
+
+test("doc-writer prompt: documentation runs in every profile including lite", () => {
+  const prompt = readDocWriterPrompt();
+  assert.match(prompt, /Documentation is part of every profile/, "prompt states documentation is part of every profile");
+  assert.match(prompt, /only agents `lite` omits|agents `lite` omits/, "prompt states lite omits only test-engineer and security-reviewer");
+});
+
+test("architect prompt: documentation invoked in every profile", () => {
+  const prompt = readFileSync(ARCHITECT_SOURCE_PROMPT, "utf8");
+  assert.match(prompt, /@doc-writer/, "architect prompt names doc-writer");
+  assert.match(prompt, /lite.*omit.*test-engineer.*security-reviewer|omit.*only.*test-engineer.*security-reviewer/, "architect prompt states lite omits only test-engineer and security-reviewer");
+});
+
 test("package.json: docs:commands script present", () => {
   const pkg = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8"));
   assert.ok(pkg.scripts["docs:commands"], "package.json must define docs:commands");
@@ -1655,19 +1685,42 @@ test("docs/README.md home structure: markers, links and standard text", () => {
   assert.ok(/@architect/.test(readme), "standard names @architect for ## Evidencia");
 });
 
-test("docs/changes entry: ## Evidencia is non-empty and cites the verifier when it claims a result", () => {
-  const changeEntry = join(process.cwd(), "docs", "changes", "2026-12-03-docs-writer-agent.md");
+function assertEvidenciaSectionGenericRule(changeEntry, where) {
   const content = readFileSync(changeEntry, "utf8");
   const evidenciaSection = content.split("\n## Evidencia\n")[1] ?? "";
-  assert.ok(content.includes("\n## Evidencia\n"), "change entry must have an ## Evidencia section");
-  assert.ok(evidenciaSection.trim().length > 0, "## Evidencia section must be non-empty");
+  assert.ok(content.includes("\n## Evidencia\n"), `${where}: change entry must have an ## Evidencia section`);
+  assert.ok(evidenciaSection.trim().length > 0, `${where}: ## Evidencia section must be non-empty`);
 
   const isPending = /Pendiente de verificación independiente\./.test(evidenciaSection);
   const citesVerifier = /Verificación independiente del `@verifier`|@verifier/.test(evidenciaSection);
   const claimsResult = /\b(PASS|FAIL|UNVERIFIABLE)\b/.test(evidenciaSection);
 
-  assert.ok(isPending || citesVerifier, "## Evidencia must be pending independent verification or cite @verifier when closed");
-  assert.ok(!claimsResult || citesVerifier, "## Evidencia claiming PASS/FAIL/UNVERIFIABLE must mention @verifier");
+  assert.ok(isPending || citesVerifier, `${where}: ## Evidencia must be pending independent verification or cite @verifier when closed`);
+  assert.ok(!claimsResult || citesVerifier, `${where}: ## Evidencia claiming PASS/FAIL/UNVERIFIABLE must mention @verifier`);
+}
+
+test("docs/changes entry: ## Evidencia is non-empty and cites the verifier when it claims a result", () => {
+  assertEvidenciaSectionGenericRule(
+    join(process.cwd(), "docs", "changes", "2026-12-03-docs-writer-agent.md"),
+    "2026-12-03-docs-writer-agent.md",
+  );
+});
+
+test("docs/changes entry: doc-writer-always-in-flow ## Evidencia follows the generic rule", () => {
+  assertEvidenciaSectionGenericRule(
+    join(process.cwd(), "docs", "changes", "2026-12-06-doc-writer-always-in-flow.md"),
+    "2026-12-06-doc-writer-always-in-flow.md",
+  );
+});
+
+test("docs/guides: the two new guides exist with a heading and a purpose", () => {
+  for (const guide of ["documentation-writer.md", "parallel-reviews.md"]) {
+    const path = join(GUIDES_DIR, guide);
+    assert.ok(existsSync(path), `guide ${guide} must exist`);
+    const content = readFileSync(path, "utf8");
+    assert.ok(/^# /.test(content), `${guide} must have a level-one heading`);
+    assert.ok(/## Qué hace la capacidad/.test(content), `${guide} must state what the capability does`);
+  }
 });
 
 test("doc-writer bundle cap: clampToBudget never exceeds 60 KB", () => {
@@ -1975,7 +2028,23 @@ if (args[0] === "opencode") {
   if (exitCode === 0) {
     const verdictDir = join(process.cwd(), ".opencode", "run", changeName);
     mkdirSync(verdictDir, { recursive: true });
-    writeFileSync(join(verdictDir, phase + "-verdict.json"), JSON.stringify({ agent: phase, verdict: "PASS", findings: [], summary: "fake agent pass" }));
+    const verdict = { agent: phase, verdict: "PASS", findings: [], summary: "fake agent pass" };
+    // Simulate a compliant doc-writer that declares coverage for touched
+    // capabilities. With DOC_WRITER_COVERAGE=broken it emits a non-array
+    // coverage to exercise the DOC-COVERAGE gate failure path.
+    if (phase === "doc-writer") {
+      if (process.env.DOC_WRITER_COVERAGE === "broken") {
+        verdict.coverage = "not-an-array";
+      } else {
+        verdict.coverage = [{
+          capability: join(process.cwd(), "openspec", "changes", changeName, "specs", "feature"),
+          guide: "docs/guides/feature.md",
+          action: "updated",
+          reason: "capability guide updated in place",
+        }];
+      }
+    }
+    writeFileSync(join(verdictDir, phase + "-verdict.json"), JSON.stringify(verdict));
   }
   record(phase + ":end:" + exitCode);
   process.exit(exitCode);
@@ -2130,6 +2199,10 @@ integrationTest("orchestrate: runtime phases wait for completion and reviewers o
 
 function assertTestEngineerSkipped(events) {
   assert.ok(!events.some((event) => event.startsWith("test-engineer:")), "test-engineer must be skipped");
+  assert.ok(runtimeEventIndex(events, "doc-writer:start") >= 0, "doc-writer still runs when test-engineer is skipped");
+  assert.ok(runtimeEventIndex(events, "doc-writer:end:0") >= 0, "doc-writer completes when test-engineer is skipped");
+  assert.ok(runtimeEventIndex(events, "developer:end:0") < runtimeEventIndex(events, "doc-writer:start"), "doc-writer runs after developer");
+  assert.ok(runtimeEventIndex(events, "doc-writer:end:0") < runtimeEventIndex(events, "code-reviewer:start"), "reviews start after doc-writer finishes");
   assert.ok(runtimeEventIndex(events, "developer:end:0") < runtimeEventIndex(events, "code-reviewer:start"));
   assert.ok(runtimeEventIndex(events, "verifier:end:0") < runtimeEventIndex(events, "validate:start"));
   assert.ok(runtimeEventIndex(events, "validate:end:0") < runtimeEventIndex(events, "archive:start"));
@@ -2187,6 +2260,34 @@ integrationTest("orchestrate: doc-writer failure blocks the parallel reviews (ne
     assert.ok(
       !events.some((e) => /^(code-reviewer|security-reviewer|verifier):/.test(e)),
       "reviews must not start when doc-writer fails",
+    );
+  } finally {
+    rmSync(isolatedRoot, { recursive: true, force: true });
+  }
+});
+
+integrationTest("orchestrate: doc-writer non-array coverage is a recorded DOC-COVERAGE failure, never swallowed", () => {
+  const isolatedRoot = createIsolatedOrchestrationRepo();
+  try {
+    const env = {
+      ...process.env,
+      PATH: `${join(isolatedRoot, "bin")}${delimiter}${process.env.PATH}`,
+      ORCHESTRATION_EVENTS: join(isolatedRoot, "events"),
+      DOC_WRITER_COVERAGE: "broken",
+    };
+    mkdirSync(env.ORCHESTRATION_EVENTS, { recursive: true });
+    const orchestration = spawnSync("node", [join(isolatedRoot, "scripts", "orchestrate.mjs"), "runtime-sequencing-test"], {
+      cwd: isolatedRoot,
+      env,
+      encoding: "utf8",
+    });
+    assert.notStrictEqual(orchestration.status, 0, "orchestration must fail when coverage is not an array");
+    assert.match(orchestration.stderr, /DOC-COVERAGE/, "stderr must report the DOC-COVERAGE gate failure");
+    const events = readOrchestrationEvents(isolatedRoot);
+    assert.ok(events.some((e) => e.startsWith("doc-writer:")), "doc-writer must have run");
+    assert.ok(
+      !events.some((e) => /^(code-reviewer|security-reviewer|verifier|validate|archive):/.test(e)),
+      "reviews and post-review gates must not start when the doc-writer coverage gate fails",
     );
   } finally {
     rmSync(isolatedRoot, { recursive: true, force: true });
