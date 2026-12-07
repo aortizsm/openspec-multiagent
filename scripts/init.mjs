@@ -204,6 +204,19 @@ if (modelPluginInstall.status !== 0) {
   process.exit(1);
 }
 
+// User-global progress-notifications plugin (desktop + ntfy on session idle).
+// Non-fatal: a failure here must not block the rest of the wizard.
+const notifyPluginArgs = [join(SCRIPT_DIR, "install-notify.mjs")];
+if (DRY_RUN) notifyPluginArgs.push("--dry-run");
+const notifyPluginInstall = spawnSync(process.execPath, notifyPluginArgs, {
+  stdio: "inherit",
+  cwd: projectDir,
+  shell: false,
+});
+if (notifyPluginInstall.status !== 0) {
+  warn("could not install the user-global progress-notifications plugin; notifications will be idle until it is installed.");
+}
+
 // ---------------------------------------------------------------------------
 // Step 3: CodeGraph MCP server (mandatory)
 // ---------------------------------------------------------------------------

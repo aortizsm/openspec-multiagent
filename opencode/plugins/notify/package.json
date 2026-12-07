@@ -1,0 +1,8 @@
+{
+  "name": "openspec-multiagent-notify",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": { ".": "./index.js" },
+  "files": [ "index.js", "desktop.mjs", "notify.mjs", "package.json" ],
+  "dependencies": { "@opencode/plugin": "latest" }
+}

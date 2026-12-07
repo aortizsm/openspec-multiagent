@@ -32,7 +32,7 @@ regeneration. Everything between the markers is owned by the generator.
 - `npm run rollback` — node scripts/rollback.mjs rollback
 - `npm run rollback:save` — node scripts/rollback.mjs save
 - `npm run setup` — node scripts/setup.mjs
-- `npm run test` — node tests/run.mjs && node tests/lib.test.mjs && node tests/agent-model-plugin.test.mjs && node tests/orchestrator-gates.test.mjs && node tests/context-bundles.test.mjs && node tests/pipeline-profiles.test.mjs && node tests/baseline-util.test.mjs && node tests/init-codegraph.test.mjs
+- `npm run test` — node tests/run.mjs && node tests/lib.test.mjs && node tests/agent-model-plugin.test.mjs && node tests/orchestrator-gates.test.mjs && node tests/context-bundles.test.mjs && node tests/pipeline-profiles.test.mjs && node tests/baseline-util.test.mjs && node tests/init-codegraph.test.mjs && node tests/notify-plugin.test.mjs
 
 ### Script `--help` output
 
@@ -117,6 +117,18 @@ Options:
   --print            Print the JSON snippet and exit without touching any file
   --remove           Remove the engram MCP entry
   --help             Show this help
+```
+
+#### `node scripts/install-notify.mjs` --help
+
+```text
+exit code: 0
+install-notify.mjs - Install the user-global progress-notifications plugin.
+
+Options:
+  --dry-run   Show what would be copied without writing anything
+  --force     Overwrite an existing global plugin copy
+  --help      Show this help
 ```
 
 #### `node scripts/orchestrate.mjs` --help

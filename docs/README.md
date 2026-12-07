@@ -27,6 +27,7 @@ guía; todo lo que queda fuera de estos marcadores se conserva.
 - [Flujo multiagente (multiagent-workflow)](guides/multiagent-workflow.md) — Define cómo trabaja el equipo de agentes sobre un change de OpenSpec, desde el diseño y la aprobación única hasta la verificación y el archivado.
 - [Orquestador (orchestrate-refactor)](guides/orchestrate-refactor.md) — Ejecuta el pipeline multiagente de un change sin intervención manual, con perfiles, checkpoints, ledger gate y archivado.
 - [Revisiones paralelas (parallel-reviews)](guides/parallel-reviews.md) — Explica cómo el `@architect` ejecuta las revisiones de código y seguridad en paralelo después de la fase de tests y documentación, y qué ocurre cuando una revisión falla.
+- [progress-notifications](guides/progress-notifications.md) — Notifica en el escritorio y (opcionalmente) en el móvil cuando una sesión de nivel superior de OpenCode queda inactiva, es decir, cuando el agente ha terminado su turno y espera al usuario.
 - [Wizard de instalación (setup-wizard)](guides/setup-wizard.md) — Prepara el entorno del flujo multiagente en este repositorio y en el proyecto destino.
 
 <!-- docs:index:end -->
