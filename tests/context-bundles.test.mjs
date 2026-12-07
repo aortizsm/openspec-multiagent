@@ -165,7 +165,10 @@ async function runTests() {
     });
 
     await test("doc-writer bundle: touched capabilities section with guide content and update-in-place rule", async () => {
-      const bundle = lib.buildDocWriterBundle(TMP_CHANGE, "SCOUT-CACHE", []);
+      // Controlled non-empty diff so the `### diff` section is present
+      // deterministically regardless of the ambient repository state.
+      const controlledDiff = "diff --git a/docs/guides/feature.md b/docs/guides/feature.md\nindex 1111111..2222222 100644\n--- a/docs/guides/feature.md\n+++ b/docs/guides/feature.md\n@@ -1 +1,2 @@\n # Feature guide\n+- Added section";
+      const bundle = lib.buildDocWriterBundle(TMP_CHANGE, "SCOUT-CACHE", [], controlledDiff);
       assert.ok(bundle.includes("#### Scenario: login works"), "should include spec scenarios");
       assert.ok(bundle.includes("executive_summary"), "should include design decisions");
       assert.ok(bundle.includes("content standard"), "should point to the content standard");
@@ -184,6 +187,16 @@ async function runTests() {
       assert.ok(guideIndex >= 0, "touched capabilities section present");
       assert.ok(diffIndex >= 0, "diff section present");
       assert.ok(guideIndex < diffIndex, "guide content ahead of diff");
+      assert.ok(Buffer.byteLength(bundle, "utf8") <= BUNDLE_BUDGET, "doc-writer bundle must be <= 60 KB");
+    });
+
+    await test("doc-writer bundle: empty diff yields no diff section", async () => {
+      // An empty diff must not add a `### diff` section, so the bundle stays
+      // deterministic even on a clean working tree (no unstaged changes).
+      const bundle = lib.buildDocWriterBundle(TMP_CHANGE, "SCOUT-CACHE", [], "");
+      assert.ok(bundle.includes("### touched capabilities"), "touched capabilities section present");
+      assert.ok(!bundle.includes("### diff"), "no diff section when diff is empty");
+      assert.ok(!bundle.includes("diff --git"), "no diff content when diff is empty");
       assert.ok(Buffer.byteLength(bundle, "utf8") <= BUNDLE_BUDGET, "doc-writer bundle must be <= 60 KB");
     });
 
@@ -212,8 +225,14 @@ async function runTests() {
     await test("doc-writer bundle: summarises a large diff and keeps the file list", async () => {
       const hugeDiff = makeLargeDiff(400);
       assert.ok(hugeDiff.length > BUNDLE_BUDGET, "fixture diff should exceed the budget");
-      const bundle = lib.buildDocWriterBundle(TMP_CHANGE, "", []);
+      const bundle = lib.buildDocWriterBundle(TMP_CHANGE, "", [], hugeDiff);
       assert.ok(Buffer.byteLength(bundle, "utf8") <= BUNDLE_BUDGET, "doc-writer bundle must be <= 60 KB");
+      // An over-budget non-empty diff is summarised; guide content stays ahead of it.
+      assert.ok(bundle.includes("### touched capabilities"), "touched capabilities section present");
+      assert.ok(bundle.includes("DIFF SUMMARY"), "large diff is summarised under budget pressure");
+      const guideIndex = bundle.indexOf("### touched capabilities");
+      const diffIndex = bundle.indexOf("DIFF SUMMARY");
+      assert.ok(guideIndex >= 0 && diffIndex >= 0 && guideIndex < diffIndex, "guide content ahead of summarised diff");
     });
 
     await test("buildAgentBundle: dispatches doc-writer bundle", async () => {

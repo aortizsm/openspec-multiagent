@@ -1478,7 +1478,7 @@ export function readPreviousFindings(changeName) {
  *  findings, and finally the diff (trimmed first under budget pressure).
  *  Budget: 60 KB hard cap; guide content is placed before the diff so a
  *  large diff is summarised rather than the guide being cut. */
-export function buildDocWriterBundle(changeName, scoutCache, previousFindings) {
+export function buildDocWriterBundle(changeName, scoutCache, previousFindings, diff = readGitDiff()) {
   const changeDir = join(REPO_DIR, "openspec", "changes", changeName);
   const BUDGET = 60 * 1024;
   const parts = [];
@@ -1493,7 +1493,6 @@ export function buildDocWriterBundle(changeName, scoutCache, previousFindings) {
     parts.push(`### previous findings\n${JSON.stringify(previousFindings, null, 2)}`);
   }
 
-  const diff = readGitDiff();
   if (diff.trim().length > 0) {
     const nonDiff = parts.join("\n\n");
     const budgetForDiff = BUDGET - Buffer.byteLength(nonDiff, "utf8");
