@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -548,6 +549,48 @@ await test("registers /agent-models and displays all bundled roles with current 
     assert.ok(roleDialog.options.some((option) => option.title.includes("@architect")));
     assert.ok(roleDialog.options.some((option) => option.description?.includes("retired/old")));
   });
+});
+
+function readAgentDefinitionRoleIds() {
+  const agentsDirectory = join(process.cwd(), "opencode", "agents");
+  return readdirSync(agentsDirectory)
+    .filter((fileName) => fileName.endsWith(".md"))
+    .map((fileName) => fileName.replace(/\.md$/, ""));
+}
+
+function readExampleTemplateRoleIds(templateFileName) {
+  const templatePath = join(process.cwd(), templateFileName);
+  return Object.keys(readJsonc(templatePath).data.agents ?? {});
+}
+
+function isSubagentRole(role) {
+  return role.primary !== true;
+}
+
+function roleIsBundled(roleId) {
+  return BUNDLED_ROLES.some((role) => role.id === roleId);
+}
+
+await test("every agent definition has a bundled role and every bundled role is mapped in each example template", async () => {
+  const definitionRoleIds = readAgentDefinitionRoleIds();
+  for (const roleId of definitionRoleIds) {
+    assert.ok(roleIsBundled(roleId), `${roleId} is missing from BUNDLED_ROLES`);
+  }
+  const nonPrimaryRoles = BUNDLED_ROLES.filter((role) => isSubagentRole(role));
+  const exampleTemplateFileNames = [
+    "opencode.models.example.jsonc",
+    "opencode.routing.example.jsonc",
+    "opencode.clinepass.example.jsonc",
+  ];
+  for (const templateFileName of exampleTemplateFileNames) {
+    const mappedRoleIds = readExampleTemplateRoleIds(templateFileName);
+    for (const role of nonPrimaryRoles) {
+      assert.ok(
+        mappedRoleIds.includes(role.id),
+        `${role.id} is missing from the agents map of ${templateFileName}`,
+      );
+    }
+  }
 });
 
 await test("reads object-form root and subagent model selectors", async () => {

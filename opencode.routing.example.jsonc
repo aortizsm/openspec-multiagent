@@ -63,6 +63,10 @@
       "mode": "subagent",
       "model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
     },
+    "doc-writer": {
+      "mode": "subagent",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    },
     "code-reviewer": {
       "mode": "subagent",
       "model": "nvidia/nemotron-3.5-super-vl-120b-a12b"

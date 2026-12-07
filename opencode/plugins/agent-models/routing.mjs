@@ -25,6 +25,7 @@ export const BUNDLED_ROLES = Object.freeze([
   { id: "architect", title: "@architect", primary: true },
   { id: "developer", title: "@developer" },
   { id: "test-engineer", title: "@test-engineer" },
+  { id: "doc-writer", title: "@doc-writer" },
   { id: "verifier", title: "@verifier" },
   { id: "ux-designer", title: "@ux-designer" },
   { id: "repo-scout", title: "@repo-scout" },

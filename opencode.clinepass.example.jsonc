@@ -22,6 +22,7 @@
   "agents": {
     "developer": { "model": "cline-pass/mimo-v2.6-pro" },
     "test-engineer": { "model": "cline-pass/mimo-v2.6-flash" },
+    "doc-writer": { "model": "cline-pass/mimo-v2.6-flash" },
     "verifier": { "model": "cline-pass/muse-spark-1.3-contributor" },
     "repo-scout": { "model": "cline-pass/deepseek-v4.1-flash" },
     "diff-summarizer": { "model": "cline-pass/muse-spark-1.3-contributor" },

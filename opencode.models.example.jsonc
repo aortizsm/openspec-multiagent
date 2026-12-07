@@ -4,6 +4,7 @@
   "agents": {
     "developer": { "model": "opencode-go/mimo-v2.6-flash" },
     "test-engineer": { "model": "opencode-go/mimo-v2.6-flash" },
+    "doc-writer": { "model": "opencode-go/mimo-v2.6-flash" },
     "verifier": { "model": "opencode-go/mimo-v2.6-flash" },
     "ux-designer": { "model": "opencode-go/mimo-v2.6-flash" },
     "repo-scout": { "model": "opencode-go/mimo-v2.6-flash" },

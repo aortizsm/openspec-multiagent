@@ -11,7 +11,7 @@ Permite asignar un modelo de OpenCode a cada rol del toolkit desde la TUI, sin e
 Dos piezas conviven:
 
 - **Selector interactivo `/agent-models`** — elige rol y modelo del catálogo que OpenCode expone en la ubicación del proyecto; guarda la asignación en la configuración del proyecto.
-- **Plantilla `opencode.models.example.jsonc`** — ejemplo inactivo y sin credenciales que se puede copiar a un proyecto para fijar el modelo de sesión y los overrides de los ocho subagentes.
+- **Plantilla `opencode.models.example.jsonc`** — ejemplo inactivo y sin credenciales que se puede copiar a un proyecto para fijar el modelo de sesión y los overrides de los nueve subagentes (incluido `@doc-writer`).
 
 ## Comandos y opciones con ejemplos reales
 
@@ -37,6 +37,15 @@ npx --yes --package=github:aortizsm/openspec-multiagent openspec-multiagent-inst
 | `--force` | Sobrescribe una copia global existente. |
 | `--help` | Muestra la ayuda. |
 
+El plugin instalado en el usuario conserva la lista de roles que tenía al instalarse. Si `/agent-models` no muestra `@doc-writer`, reinstala el plugin global para recoger la lista actualizada:
+
+```bash
+node scripts/install-agent-models.mjs --force --dry-run   # previsualiza el destino global
+node scripts/install-agent-models.mjs --force             # escribe la copia global
+```
+
+La reinstalación escribe únicamente bajo `~/.config/opencode/plugins/agent-models/` y **no** modifica `~/.config/opencode/opencode.json`.
+
 ### Usar el selector
 
 Dentro de OpenCode, en cualquier proyecto:
@@ -45,7 +54,7 @@ Dentro de OpenCode, en cualquier proyecto:
 /agent-models
 ```
 
-Muestra los roles empaquetados y su asignación actual, incluidos modelos configurados que ya no estén disponibles en el catálogo. Al elegir un rol se abre la lista de modelos disponibles para `/models` en esa ubicación.
+Muestra los roles empaquetados y su asignación actual, incluidos modelos configurados que ya no estén disponibles en el catálogo. Los roles incluyen `@architect` y los nueve subagentes (`@developer`, `@test-engineer`, `@doc-writer`, `@verifier`, `@ux-designer`, `@repo-scout`, `@diff-summarizer`, `@code-reviewer` y `@security-reviewer`). Al elegir un rol se abre la lista de modelos disponibles para `/models` en esa ubicación.
 
 ### Activar la plantilla de modelos
 
@@ -56,7 +65,7 @@ mkdir -p /ruta/al/proyecto/.opencode
 cp opencode.models.example.jsonc /ruta/al/proyecto/.opencode/opencode.jsonc
 ```
 
-La plantilla fija `model` (sesión primaria) y `agents.<id>.model` para ocho subagentes. No se carga mientras conserve el nombre de ejemplo.
+La plantilla fija `model` (sesión primaria) y `agents.<id>.model` para nueve subagentes. `@doc-writer` copia el modelo de `@test-engineer`, porque los dos corren en paralelo en el pipeline. No se carga mientras conserve el nombre de ejemplo.
 
 ### Conectar el proveedor
 
@@ -103,7 +112,7 @@ Superar un límite muestra un error y no escribe la configuración.
 
 ## Cómo verificar que funciona
 
-1. Abre OpenCode en el proyecto y ejecuta `/agent-models`. Debe mostrar los roles y sus asignaciones.
+1. Abre OpenCode en el proyecto y ejecuta `/agent-models`. Debe mostrar los roles y sus asignaciones, incluido `@doc-writer`. Si no aparece, reinstala el plugin global (`node scripts/install-agent-models.mjs --force`).
 2. Asigna un modelo a un subagente y cancela en otra prueba: la cancelación no debe cambiar nada.
 3. Comprueba el fichero del proyecto:
 
@@ -126,6 +135,7 @@ Debe aparecer `agents.<id>.model` para el subagente y/o `model` para `@architect
 | `variant list is too large` | Más de 256 variantes en el modelo elegido. | Elige otro modelo; no se guarda nada. |
 | La asignación no se guarda | Fallo de escritura o plataforma sin `/proc/self/fd`. | Comprueba permisos y que el sistema soporte operaciones descriptor-relative; el selector falla cerrado. |
 | Sigue apareciendo una copia antigua del plugin | Copia local en `.opencode/plugins/agent-models/`. | Inspecciónala y elimínala solo si no tiene personalizaciones. |
+| `/agent-models` no ofrece `@doc-writer` | El plugin global instalado es anterior a que el rol se añadiera a `BUNDLED_ROLES`. | Reinstala el plugin global con `node scripts/install-agent-models.mjs --force`; no toca `~/.config/opencode/opencode.json`. |
 
 ## Diagrama de flujo en Mermaid
 

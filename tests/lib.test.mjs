@@ -34,6 +34,7 @@ const GLM_MODEL_ID = "opencode-go/glm-5.3-flash";
 const EXPECTED_AGENT_MODELS = {
   developer: MIMO_MODEL_ID,
   "test-engineer": MIMO_MODEL_ID,
+  "doc-writer": MIMO_MODEL_ID,
   verifier: MIMO_MODEL_ID,
   "ux-designer": MIMO_MODEL_ID,
   "repo-scout": MIMO_MODEL_ID,
