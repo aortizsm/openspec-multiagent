@@ -9,7 +9,7 @@ El `multiagent-workflow` spec exige que, al iniciar cada nuevo change, el `@arch
 - **`opencode/agents/architect.md`:** añade una sección `### Execution mode at the start of every change` antes del descubrimiento/propuesta. El `@architect` pregunta, a través de una sola llamada al menú `question` de OpenCode, si ejecutar en modo **automatic** o **assisted**, con opciones seleccionables y una respuesta libre siempre disponible. No avanza al descubrimiento ni a la propuesta hasta que el usuario responde. Si la solicitud del usuario ya nombra un modo, lo honra sin volver a preguntar.
 - **`.opencode/agents/architect.md`:** espejo byte-idéntico del prompt fuente, como exige el contrato existente.
 - **`openspec/specs/multiagent-workflow/spec.md`:** el scenario "Execution mode is unspecified" se hace más explícito sobre las opciones del menú (automatic / assisted / respuesta libre) y añade el scenario "Execution mode is not design approval" (seleccionar el modo no sustituye la aprobación final del diseño).
-- **`AGENTS.md`, `README.md`:** se registra la pregunta de modo de ejecución al inicio de cada change.
+- **`AGENTS.md`, `README.md`:** no se modifican, ya que no describen el comportamiento de inicio de cambio (el modo de ejecución); no había texto inexacto que corregir.
 - **`tests/run.mjs`:** regresiones de contrato del prompt para ambas copias del architect (pregunta automático/asistido vía menú antes del descubrimiento/propuesta; honra modo pre-seleccionado sin volver a preguntar).
 - **Documentación:** esta entrada, una línea en `docs/CHANGELOG.md` y la actualización de `docs/guides/multiagent-workflow.md`.
 

@@ -9,6 +9,7 @@
     "ux-designer": { "model": "opencode-go/mimo-v2.6-flash" },
     "repo-scout": { "model": "opencode-go/mimo-v2.6-flash" },
     "diff-summarizer": { "model": "opencode-go/mimo-v2.6-flash" },
+    "command-runner": { "model": "opencode-go/mimo-v2.6-flash" },
     "code-reviewer": { "model": "opencode-go/glm-5.3-flash" },
     "security-reviewer": { "model": "opencode-go/glm-5.3-flash" }
   }

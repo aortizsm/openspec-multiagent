@@ -39,6 +39,7 @@ const EXPECTED_AGENT_MODELS = {
   "ux-designer": MIMO_MODEL_ID,
   "repo-scout": MIMO_MODEL_ID,
   "diff-summarizer": MIMO_MODEL_ID,
+  "command-runner": MIMO_MODEL_ID,
   "code-reviewer": GLM_MODEL_ID,
   "security-reviewer": GLM_MODEL_ID,
 };

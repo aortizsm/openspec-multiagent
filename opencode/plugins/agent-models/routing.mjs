@@ -30,6 +30,7 @@ export const BUNDLED_ROLES = Object.freeze([
   { id: "ux-designer", title: "@ux-designer" },
   { id: "repo-scout", title: "@repo-scout" },
   { id: "diff-summarizer", title: "@diff-summarizer" },
+  { id: "command-runner", title: "@command-runner" },
   { id: "code-reviewer", title: "@code-reviewer" },
   { id: "security-reviewer", title: "@security-reviewer" },
 ]);

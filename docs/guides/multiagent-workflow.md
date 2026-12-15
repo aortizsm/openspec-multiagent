@@ -15,7 +15,7 @@ lite:            @developer → @doc-writer → [@code-reviewer ∥ @verifier] �
 
 `lite` omite solo `@test-engineer` y `@security-reviewer`; la documentación con `@doc-writer` se ejecuta en todos los perfiles. Si en `standard` se omite `@test-engineer` porque el mapa de cobertura está completo, `@doc-writer` sigue ejecutándose antes de las revisiones.
 
-Los ocho roles del flujo son:
+Los nueve roles del flujo son:
 
 | Agente | Papel |
 |---|---|
@@ -27,6 +27,7 @@ Los ocho roles del flujo son:
 | `@code-reviewer` | Revisa corrección y mantenibilidad con severidades; en `lite` aplica además el checklist unificado de seguridad. |
 | `@security-reviewer` | Evalúa los 12 criterios de seguridad en `standard`/`strict`; `lite` no lo invoca. |
 | `@verifier` | Ejecuta los comandos reales y da veredicto por escenario. |
+| `@command-runner` | Ejecuta bajo demanda un único comando de inspección de solo lectura permitido (`git status/diff/log/show/ls-files`, `openspec show/list/validate`, `cat/ls/pwd/head/tail/wc/echo`), devuelve un reporte conciso y guarda el salida completo en `.opencode/run/<change>/commands/<invocation>.log` (ignorado por Git). Es opcional, no es una fase del pipeline y nunca duplica comandos de `@developer`, `@test-engineer` ni `@verifier`. |
 
 Además existen dos agentes de apoyo opcionales, `@repo-scout` y `@diff-summarizer`, que no son fases obligatorias ni sustituyen ningún gate.
 
@@ -63,6 +64,16 @@ node scripts/orchestrate.mjs mi-change --dry-run
 ```
 
 `--dry-run` imprime el plan del perfil declarado sin ejecutar agentes. `--help` muestra la ayuda. La opción antigua `--from` se rechaza con error: toda ejecución empieza en `@developer`.
+
+### Ejecución desde el chat de Codex (host codex)
+
+Cuando el proyecto se inicializa con `--host codex`, el chat de la extensión Codex en VS Code impulsa el flujo usando la habilidad instalada `openspec-multiagent` y los agentes personalizados bajo `.codex/agents/`:
+
+- La conversación principal actúa como arquitecto: descubrimiento, diseño y aprobación explícita del diseño en lenguaje natural **antes** de delegar la implementación. No usa la herramienta `question` de OpenCode ni requiere una palabra mágica; acepta respuestas libres.
+- **standard/strict:** implementación → [test-engineer ∥ doc-writer] → [code-reviewer ∥ security-reviewer ∥ verifier] solo después de que ambos anteriores terminen.
+- **lite:** implementación → doc-writer → code-reviewer → verifier; se omiten solo test-engineer y security-reviewer.
+- Los roles de revisión (code-reviewer, security-reviewer, verifier) son de solo lectura por instrucción. Codex no da a los subagentes un sandbox técnico independiente: heredan el modo de permiso del chat padre. Esta limitación se documenta en la guía de Codex y en las instrucciones de cada agente.
+- Cuando un revisor reporta un hallazgo que bloquea la aceptación o el verifier devuelve FAIL, se registra la evidencia, se envía un paquete de corrección consolidado al desarrollador, se repiten las fases de calidad necesarias y no se archiva mientras quede un gate de bloqueo abierto.
 
 ### Validar y archivar
 

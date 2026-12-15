@@ -6,11 +6,11 @@
 //   npx openspec-multiagent init
 //
 // Wizard steps (6):
-//   1. OpenSpec project      — runs `openspec init --tools opencode`
-//   2. Agent definitions     — copies .opencode/agents into the project
-//   3. CodeGraph MCP server  — mandatory, installs and wires @colbymchenry/codegraph
-//   4. Context7 MCP server   — optional, remote/local, with/without API key
-//   5. Engram MCP server     — optional, local binary on PATH (ENGRAM_BIN)
+//   1. OpenSpec project      — runs `openspec init --tools <host>` (opencode or codex)
+//   2. Agent definitions     — OpenCode: copies .opencode/agents; Codex: installs .codex/agents + .agents/skills/openspec-multiagent
+//   3. CodeGraph MCP server  — mandatory, installs and wires @colbymchenry/codegraph (OpenCode only; skipped for Codex)
+//   4. Context7 MCP server   — optional, remote/local (OpenCode only; skipped for Codex)
+//   5. Engram MCP server     — optional (OpenCode only; skipped for Codex)
 //   6. Verification          — runs check.mjs and prints status: READY
 //
 // It never runs `npm install` inside your project: OpenSpec is fetched through
@@ -25,6 +25,7 @@
 //   npx openspec-multiagent init --skip-openspec-init
 //   npx openspec-multiagent init --dry-run
 //   npx openspec-multiagent init --no-prompt  # defaults only (CI-safe)
+//   npx openspec-multiagent init --host codex   # select the Codex host
 //
 // When stdin is a terminal it shows a TUI menu for Context7 and Engram.
 // Any of the flags answers for you, which is what you want in scripts and CI.
@@ -35,6 +36,7 @@ import { join } from "node:path";
 import {
   MIN_OPENSPEC,
   SCRIPT_DIR,
+  ensureGitIgnoreEntry,
   isOpenspecProject,
   parseArgs,
   resolveOpenspec,
@@ -46,11 +48,26 @@ import { isInteractive as libIsInteractive } from "./lib.mjs";
 
 const { flags, values } = parseArgs(process.argv.slice(2));
 
+// --- Subcommand delegation: `install` configures the user home once ---------
+// `npx openspec-multiagent install --host <host>` installs Codex agents and
+// the OpenSpec workflow skill globally (user home), separate from per-project
+// `init`. Hand off to scripts/install-global.mjs with the remaining args.
+const positional = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
+if (positional[0] === "install") {
+  const installArgs = process.argv.slice(3);
+  const result = spawnSync(process.execPath, [join(SCRIPT_DIR, "install-global.mjs"), ...installArgs], {
+    stdio: "inherit",
+    shell: false,
+  });
+  process.exit(result.status ?? 1);
+}
+
 if (flags.has("help")) {
   console.log(`openspec-multiagent init - Set up the multi-agent workflow in a project.
 
 Options:
   --global-agents        Install the agents for every project instead of this one
+  --host <host>          Select the AI host: 'opencode' (default) or 'codex'
   --context7 <mode>      How to wire Context7: 'remote' (default), 'local', or 'none'
   --api-key <KEY>        Include a Context7 API key for higher rate limits
   --no-api-key           Configure Context7 without an API key (the default)
@@ -62,11 +79,11 @@ Options:
   --help                 Show this help
 
 Wizard steps (6):
-  1. OpenSpec project      — runs 'openspec init --tools opencode'
-  2. Agent definitions     — copies .opencode/agents into the project
-  3. CodeGraph MCP server  — mandatory, installs and wires @colbymchenry/codegraph
-  4. Context7 MCP server   — optional, remote/local, with/without API key
-  5. Engram MCP server     — optional, local binary on PATH (ENGRAM_BIN)
+  1. OpenSpec project      — runs 'openspec init --tools <host>' (opencode or codex)
+  2. Agent definitions     — OpenCode: copies .opencode/agents; Codex: installs .codex/agents + .agents/skills/openspec-multiagent
+  3. CodeGraph MCP server  — mandatory, installs and wires @colbymchenry/codegraph (OpenCode only; skipped for Codex)
+  4. Context7 MCP server   — optional, remote/local (OpenCode only; skipped for Codex)
+  5. Engram MCP server     — optional (OpenCode only; skipped for Codex)
   6. Verification          — runs check.mjs and prints status: READY
 
 Run it inside the project you want to use the workflow in.`);
@@ -110,6 +127,31 @@ if (skipContext7Flag || context7Flag === "none") context7Enabled = false;
 if (engramFlag === "local") engramEnabled = true;
 if (engramFlag === "none") engramEnabled = false;
 
+// --- Host selection (OpenCode or Codex) -------------------------------------
+// Selected before any project write so an invalid host fails before modifying
+// the target project. Non-interactive runs without --host keep OpenCode.
+const VALID_HOSTS = ["opencode", "codex"];
+const HOST_FLAG = values.get("host");
+
+if (HOST_FLAG && !VALID_HOSTS.includes(HOST_FLAG)) {
+  console.error(`ERROR: --host must be 'opencode' or 'codex' (got '${HOST_FLAG}')`);
+  process.exit(2);
+}
+
+let selectedHost = HOST_FLAG;
+if (!selectedHost && !NO_PROMPT) {
+  selectedHost = await selectMenu("Selecciona el host de IA para este proyecto", [
+    { value: "opencode", label: "OpenCode", hint: "predeterminado (no interactivo)" },
+    { value: "codex", label: "Codex", hint: "Codex VS Code extension" },
+  ], { defaultIndex: 0 });
+}
+if (!selectedHost) selectedHost = "opencode";
+
+const HOST_IS_CODEX = selectedHost === "codex";
+const HOST_IS_OPENCODE = selectedHost === "opencode";
+
+console.log(`  host:    ${selectedHost}${HOST_IS_CODEX ? "  (Codex VS Code extension must be installed separately)" : ""}`);
+
 const step = (n, total, msg) => console.log(`\n[${n}/${total}] ${msg}`);
 const info = (msg) => console.log(`      ${msg}`);
 const warn = (msg) => console.error(`      WARNING: ${msg}`);
@@ -124,7 +166,12 @@ if (DRY_RUN) console.log(`  mode:    dry-run (nothing will be written)`);
 // In a TTY we ask interactively; otherwise use flags/defaults.
 if (!context7AnsweredByFlags && engramFlag === undefined && !NO_PROMPT) {
   console.log("");
-  console.log("This wizard sets up OpenSpec, the agents, and MCP servers (CodeGraph mandatory, Context7 and Engram optional).");
+  if (HOST_IS_CODEX) {
+    console.log("This wizard initializes OpenSpec for Codex and installs the Codex agent definitions and workflow skill in the project.");
+    console.log("CodeGraph, Context7 and Engram integrations are OpenCode-only and are skipped for the Codex host.");
+  } else {
+    console.log("This wizard sets up OpenSpec, the agents, and MCP servers (CodeGraph mandatory, Context7 and Engram optional).");
+  }
   console.log("");
 }
 
@@ -154,11 +201,11 @@ if (!SKIP_OPENSPEC_INIT) {
   }
 
   if (DRY_RUN) {
-    info("[dry-run] openspec init --tools opencode --no-animation");
+    info(`[dry-run] openspec init --tools ${selectedHost} --no-animation`);
   } else {
     // `openspec init` is idempotent and preserves existing files. Under a real TTY
     // its spinner hangs, so we pipe its output (see runOpenspec in lib.mjs).
-    const result = runOpenspec(openspec, ["init", "--tools", "opencode", "--no-animation"], {
+    const result = runOpenspec(openspec, ["init", "--tools", selectedHost, "--no-animation"], {
       cwd: projectDir,
       captureOutput: true,
     });
@@ -176,45 +223,73 @@ if (!SKIP_OPENSPEC_INIT) {
 // Step 2: Agent definitions
 // ---------------------------------------------------------------------------
 step(2, TOTAL_STEPS, "Agent definitions");
-const agentsArgs = [join(SCRIPT_DIR, "install-agents.mjs")];
-if (!GLOBAL_AGENTS) agentsArgs.push("--project");
-if (DRY_RUN) agentsArgs.push("--dry-run");
-{
-  const result = spawnSync(process.execPath, agentsArgs, {
+
+if (HOST_IS_CODEX) {
+  const codexArgs = [join(SCRIPT_DIR, "install-codex.mjs")];
+  if (DRY_RUN) codexArgs.push("--dry-run");
+  {
+    const codexInstallResult = spawnSync(process.execPath, codexArgs, {
+      stdio: "inherit",
+      cwd: projectDir,
+      shell: false,
+    });
+    if (codexInstallResult.status !== 0) {
+      console.error("\nERROR: could not install the Codex assets.");
+      process.exit(1);
+    }
+  }
+  info("Codex custom agents and workflow skill installed in the project.");
+} else {
+  const agentsArgs = [join(SCRIPT_DIR, "install-agents.mjs")];
+  if (!GLOBAL_AGENTS) agentsArgs.push("--project");
+  if (DRY_RUN) agentsArgs.push("--dry-run");
+  {
+    const result = spawnSync(process.execPath, agentsArgs, {
+      stdio: "inherit",
+      cwd: projectDir,
+      shell: false,
+    });
+    if (result.status !== 0) {
+      console.error("\nERROR: could not install the agent definitions.");
+      process.exit(1);
+    }
+  }
+
+  info("User-global TUI model selector");
+  const modelPluginArgs = [join(SCRIPT_DIR, "install-agent-models.mjs")];
+  if (DRY_RUN) modelPluginArgs.push("--dry-run");
+  const modelPluginInstall = spawnSync(process.execPath, modelPluginArgs, {
     stdio: "inherit",
     cwd: projectDir,
     shell: false,
   });
-  if (result.status !== 0) {
-    console.error("\nERROR: could not install the agent definitions.");
+  if (modelPluginInstall.status !== 0) {
+    console.error("\nERROR: could not install the user-global agent model selector.");
     process.exit(1);
+  }
+
+  // User-global progress-notifications plugin (desktop + ntfy on session idle).
+  // Non-fatal: a failure here must not block the rest of the wizard.
+  const notifyPluginArgs = [join(SCRIPT_DIR, "install-notify.mjs")];
+  if (DRY_RUN) notifyPluginArgs.push("--dry-run");
+  const notifyPluginInstall = spawnSync(process.execPath, notifyPluginArgs, {
+    stdio: "inherit",
+    cwd: projectDir,
+    shell: false,
+  });
+  if (notifyPluginInstall.status !== 0) {
+    warn("could not install the user-global progress-notifications plugin; notifications will be idle until it is installed.");
   }
 }
 
-info("User-global TUI model selector");
-const modelPluginArgs = [join(SCRIPT_DIR, "install-agent-models.mjs")];
-if (DRY_RUN) modelPluginArgs.push("--dry-run");
-const modelPluginInstall = spawnSync(process.execPath, modelPluginArgs, {
-  stdio: "inherit",
-  cwd: projectDir,
-  shell: false,
-});
-if (modelPluginInstall.status !== 0) {
-  console.error("\nERROR: could not install the user-global agent model selector.");
-  process.exit(1);
-}
-
-// User-global progress-notifications plugin (desktop + ntfy on session idle).
-// Non-fatal: a failure here must not block the rest of the wizard.
-const notifyPluginArgs = [join(SCRIPT_DIR, "install-notify.mjs")];
-if (DRY_RUN) notifyPluginArgs.push("--dry-run");
-const notifyPluginInstall = spawnSync(process.execPath, notifyPluginArgs, {
-  stdio: "inherit",
-  cwd: projectDir,
-  shell: false,
-});
-if (notifyPluginInstall.status !== 0) {
-  warn("could not install the user-global progress-notifications plugin; notifications will be idle until it is installed.");
+// ---------------------------------------------------------------------------
+// Runtime log ignore rule (idempotent, preserves existing .gitignore content)
+// ---------------------------------------------------------------------------
+if (DRY_RUN) {
+  info("[dry-run] would ensure .opencode/run/ is ignored in .gitignore");
+} else {
+  const ignoreAdded = ensureGitIgnoreEntry(projectDir, ".opencode/run/");
+  if (ignoreAdded) info(".opencode/run/ added to .gitignore");
 }
 
 // ---------------------------------------------------------------------------
@@ -290,7 +365,9 @@ async function installCodeGraph() {
   wireCodegraphToOpencode();
 }
 
-if (DRY_RUN) {
+if (HOST_IS_CODEX) {
+  info("skipped (CodeGraph MCP server is OpenCode-only, not for the Codex host)");
+} else if (DRY_RUN) {
   info("[dry-run] would install and wire CodeGraph MCP server");
 } else {
   await installCodeGraph();
@@ -335,7 +412,9 @@ async function askContext7() {
   }
 }
 
-if (!context7AnsweredByFlags && !NO_PROMPT) {
+if (HOST_IS_CODEX) {
+  info("skipped (Context7 MCP server is OpenCode-only, not for the Codex host)");
+} else if (!context7AnsweredByFlags && !NO_PROMPT) {
   await askContext7();
 } else if (!context7Enabled) {
   info(skipContext7Flag ? "skipped (--skip-context7)" : "skipped");
@@ -385,7 +464,9 @@ async function askEngram() {
   engramMode = "local";
 }
 
-if (engramFlag === undefined && !NO_PROMPT) {
+if (HOST_IS_CODEX) {
+  info("skipped (Engram MCP server is OpenCode-only, not for the Codex host)");
+} else if (engramFlag === undefined && !NO_PROMPT) {
   await askEngram();
 } else if (!engramEnabled) {
   info("skipped");
@@ -431,14 +512,23 @@ console.log("");
 console.log("Done.");
 console.log("");
 console.log("Next:");
-if (!GLOBAL_AGENTS) {
-  console.log("  - The agents are installed in this project (.opencode/agents).");
-  console.log("    OpenCode picks up project agents automatically when you start it here.");
+if (HOST_IS_CODEX) {
+  console.log("  - Codex custom agents are installed in this project (.codex/agents).");
+  console.log("    The OpenSpec multi-agent workflow skill is installed in .agents/skills/openspec-multiagent/.");
+  console.log("  - Start the Codex VS Code extension in this directory and ask it to use the");
+  console.log("    openspec-multiagent skill to drive the OpenSpec multi-agent workflow.");
+  console.log("  - The Codex VS Code extension must be installed and signed in separately;");
+  console.log("    this setup does not install it or modify CODEX_HOME or user-global files.");
 } else {
-  console.log("  - The agents are installed for every project (~/.config/opencode/agents).");
+  if (!GLOBAL_AGENTS) {
+    console.log("  - The agents are installed in this project (.opencode/agents).");
+    console.log("    OpenCode picks up project agents automatically when you start it here.");
+  } else {
+    console.log("  - The agents are installed for every project (~/.config/opencode/agents).");
+  }
+  console.log("  - Start OpenCode in this directory and talk to @architect.");
+  console.log("  - Describe the change you want; @architect turns it into an OpenSpec spec.");
 }
-console.log("  - Start OpenCode in this directory and talk to @architect.");
-console.log("  - Describe the change you want; @architect turns it into an OpenSpec spec.");
 
 // Guard against the most common mistake: running this from the repository
 // checkout instead of the user's project.

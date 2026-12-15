@@ -83,6 +83,10 @@
       "mode": "subagent",
       "model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
     },
+    "command-runner": {
+      "mode": "subagent",
+      "model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+    },
     "repo-scout": {
       "mode": "subagent",
       "model": "nvidia/nemotron-3.5-super-vl-120b-a12b"

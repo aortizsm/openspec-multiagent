@@ -597,6 +597,36 @@ export function removeMcpEntries(configPath, mcpNames, { dryRun = false } = {}) 
   return removed;
 }
 
+/**
+ * Idempotently add an ignore pattern to .gitignore, preserving comments and
+ * unrelated entries. Returns true when the pattern was added, false when it
+ * was already present. Respects dryRun (no write when true).
+ */
+export function ensureGitIgnoreEntry(projectDir, pattern, { dryRun = false } = {}) {
+  const gitIgnorePath = join(projectDir, ".gitignore");
+  let existing = "";
+  if (existsSync(gitIgnorePath)) {
+    existing = readFileSync(gitIgnorePath, "utf8");
+  }
+  const lines = existing.split("\n");
+  const normalized = pattern.trim();
+  const alreadyPresent = lines.some((line) => line.trim() === normalized);
+  if (alreadyPresent) return false;
+  let suffix = "";
+  if (existing.length > 0 && !existing.endsWith("\n")) {
+    suffix = "\n";
+  }
+  const lastLine = lines[lines.length - 1];
+  if (lastLine && lastLine.trim() !== "") {
+    suffix += "\n";
+  }
+  const next = `${existing}${suffix}${normalized}\n`;
+  if (!dryRun) {
+    writeFileSync(gitIgnorePath, next);
+  }
+  return true;
+}
+
 // --- OpenSpec CLI resolution ---------------------------------------------------
 /**
  * Resolve how to invoke the OpenSpec CLI.

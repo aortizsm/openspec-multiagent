@@ -24,9 +24,10 @@ El architect obtiene una sola aprobación explícita del usuario sobre el diseñ
 El `@architect` corre en el modelo más caro y no debe gastarlo ejecutando comandos pesados.
 
 - Ejecuta por sí mismo solo los comandos baratos de su propio loop: el CLI de OpenSpec (`openspec validate/list/show/new/archive`), la inspección git de solo lectura (`git status/diff/log/show`) y la inspección trivial de ficheros (`ls`, `pwd`, `cat`, `head`, `tail`, `wc`, `echo`).
+- Delega en `@command-runner` los comandos de inspección de solo lectura rutinarios y ad hoc que no son parte de su propio bucle ni pertenecen a un gate de calidad: le entrega el comando exacto, el directorio de trabajo, el propósito y la señal esperada, y recibe un resultado conciso con una referencia al log completo en `.opencode/run/<change>/commands/<invocation>.log`.
 - Delega en `@developer` (ya ruteado a un modelo más barato) los comandos pesados del proyecto: suites de tests, builds, linters, comprobadores de tipos, herramientas de análisis y scripts del proyecto. La instrucción es de una sola ejecución de solo lectura: ejecutar exactamente ese comando, reportar la salida verbatim, no cambiar ningún fichero y no continuar el trabajo que el comando revele.
 - Nunca delega un comando al usuario ni afirma una incapacidad general para ejecutar comandos.
-- Las revisiones de base de datos de solo lectura se quedan con el architect, bajo las reglas de `architect-database-review`.
+- Las revisiones de base de datos de solo lectura, el preflight, la creación y el archivo de cambios OpenSpec se quedan con el architect, bajo las reglas de `architect-database-review`.
 
 ## Idioma
 

@@ -35,55 +35,53 @@ El `architect.md` MUST declarar como recursos escribibles del architect `openspe
 - **THEN** lo delega a `@developer` mediante una fila del `tasks.md` del change, en lugar de editarlo por sí mismo
 
 ### Requirement: El architect ejecuta los comandos propios del proyecto
-
-El prompt de `architect.md` MUST indicar que el architect ejecuta por sí mismo solo sus comandos de flujo e inspección trivial (OpenSpec CLI, git de solo lectura, inspección de ficheros) y MUST delegar en `@developer`, con una instrucción de solo lectura, los comandos pesados del proyecto (tests, builds, linters, análisis, scripts). MUST NOT delegar un comando al usuario ni afirmar incapacidad general de ejecución. Las revisiones de base de datos de solo lectura quedan en el architect.
+El prompt de `architect.md` MUST delegar en `@command-runner` los comandos ad hoc de solo lectura que no pertenezcan a un gate ni requieran una mutación de OpenSpec; MUST delegar los comandos pesados del proyecto a `@developer` en una sola instrucción de solo lectura con salida verbatim; y MUST mantener en `@architect` el preflight, la creación/archivo OpenSpec y las revisiones de base de datos de solo lectura. MUST NOT delegar comandos al usuario.
 
 #### Scenario: Comando del proyecto disponible
-
-- **WHEN** el architect necesita ejecutar una suite de tests, un build, un linter, un comprobador de tipos, una herramienta de análisis o un script del proyecto
-- **THEN** lo delega a `@developer` en una sola instrucción que pide ejecutar exactamente ese comando, reportar la salida verbatim y no cambiar ningún fichero, y usa la salida reportada como si la hubiera ejecutado él
+- **WHEN** @architect necesita tests, build, linter, comprobador de tipos, análisis o un script del proyecto
+- **THEN** delega exactamente ese comando a @developer en una instrucción de solo lectura y usa la salida reportada verbatim
+- **THEN** @command-runner no ejecuta ni resume ese comando
 
 #### Scenario: Comandos de flujo e inspección locales
-
-- **WHEN** el architect necesita el CLI de OpenSpec o una inspección git o de fichero trivial
-- **THEN** los ejecuta él mismo, porque son pequeños, rápidos y forman parte del loop
+- **WHEN** @architect necesita un comando rutinario de inspección Git, consulta OpenSpec de solo lectura o inspección de archivos fuera de una tarea de calidad
+- **THEN** entrega a @command-runner el comando exacto, directorio de trabajo, propósito y señal esperada, en lugar de ejecutarlo directamente
+- **THEN** @architect conserva directamente el preflight, la creación de un change y su archivo
 
 #### Scenario: El delegado de comandos no muta el repositorio
-
-- **WHEN** el architect delega un comando
-- **THEN** la instrucción prohíbe cambiar ficheros y exige reportar la salida sin arreglar ni continuar el trabajo que el comando revele
+- **WHEN** @architect delega un comando rutinario a @command-runner o un comando pesado a @developer
+- **THEN** el agente ejecuta exactamente el comando indicado, no cambia archivos de proyecto, no repara ni continúa el trabajo revelado y reporta el estado de salida
 
 #### Scenario: La revisión de base de datos no se delega
-
 - **WHEN** el usuario pide una revisión de tabla de solo lectura
-- **THEN** el architect la ejecuta con su cliente configurado bajo las reglas de revisión de base de datos, sin delegarla a `@developer`
+- **THEN** @architect identifica la base de datos y usa por sí mismo el cliente configurado bajo las reglas de database-review
+- **THEN** no delega la consulta a @command-runner ni a @developer
 
 #### Scenario: Nunca se delega al usuario
-
-- **WHEN** un comando puede ejecutarse en el entorno del architect
-- **THEN** lo ejecuta el architect o lo delega a `@developer`, y nunca pide al usuario que lo ejecute
+- **WHEN** un comando puede ejecutarse por @architect o por un agente autorizado
+- **THEN** @architect lo ejecuta dentro de sus excepciones o lo delega al agente correspondiente
+- **THEN** nunca solicita al usuario que lo ejecute
 
 #### Scenario: El prompt no cierra el conjunto de comandos
-
-- **WHEN** un mantenedor inspecciona `architect.md`
-- **THEN** no encuentra una allowlist cerrada de comandos de solo lectura que excluya los comandos propios del proyecto
+- **WHEN** @architect necesita un comando de proyecto no listado expresamente
+- **THEN** los comandos pesados siguen delegándose a @developer
+- **THEN** los comandos rutinarios se delegan a @command-runner solo cuando cumplen su alcance de solo lectura y sus permisos explícitos
 
 #### Scenario: Comando no disponible
-
-- **WHEN** un comando falla o la herramienta no está instalada en el entorno
-- **THEN** reporta el bloqueo concreto y el siguiente paso mínimo, sin afirmar una incapacidad general para ejecutar comandos
+- **WHEN** un comando o la herramienta necesaria no está disponible
+- **THEN** informa el bloqueo concreto y el siguiente paso mínimo sin afirmar una incapacidad general
 
 #### Scenario: La ejecución de inspección no muta el repositorio
-
-- **WHEN** el architect ejecuta un comando de inspección o verificación
-- **THEN** usa el modo no mutante del comando (`--dry-run` o flags de solo lectura) y no deja el repositorio modificado
+- **WHEN** una herramienta ofrece flags de solo lectura o `--dry-run`
+- **THEN** el agente delegado usa esos modos y no deja el repositorio modificado
 
 #### Scenario: El architect no muta sin petición del usuario
-
-- **WHEN** un comando solo puede ejecutarse mutando el proyecto y el usuario no lo ha pedido
-- **THEN** el architect reporta qué cambiaría antes de ejecutarlo y no lo ejecuta
+- **WHEN** un comando solo puede ejecutarse modificando el proyecto y el usuario no lo ha pedido
+- **THEN** el agente no lo ejecuta y reporta qué cambiaría
 
 #### Scenario: La frontera de edición se mantiene
+- **WHEN** @architect necesita cambiar tests, código fuente o `scripts/**`
+- **THEN** lo delega a @developer mediante una fila de `tasks.md`, en lugar de editarlo o entregarlo a @command-runner
 
-- **WHEN** el architect necesita un cambio de comportamiento en el código fuente del proyecto
-- **THEN** lo delega a `@developer` mediante una fila en el `tasks.md` del change en lugar de editar el fichero por sí mismo
+#### Scenario: Un agente de calidad ya posee el comando
+- **WHEN** un test, build, lint o verificación ya está asignado a @developer, @test-engineer o @verifier
+- **THEN** el command-runner no vuelve a ejecutarlo

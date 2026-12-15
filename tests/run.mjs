@@ -24,6 +24,7 @@ import { tmpdir } from "node:os";
 
 import {
   engramAssetName,
+  ensureGitIgnoreEntry,
   hasMcpEntry,
   isEngramInstalled,
   mcpConfigFile,
@@ -633,6 +634,64 @@ test("install-agents.mjs fresh install omits fast-architect", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// ensureGitIgnoreEntry: runtime log ignore rule (task 2.2)
+// ---------------------------------------------------------------------------
+
+function withTempProjectForGitignore(fn) {
+  const dir = mkdtempSync(join(tmpdir(), "osm-gitignore-"));
+  try {
+    fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("ensureGitIgnoreEntry: adds .opencode/run/ to an absent .gitignore", () => {
+  withTempProjectForGitignore((dir) => {
+    const added = ensureGitIgnoreEntry(dir, ".opencode/run/");
+    assert.strictEqual(added, true, "pattern must be added when absent");
+    const content = readFileSync(join(dir, ".gitignore"), "utf8");
+    assert.ok(content.includes(".opencode/run/"), ".gitignore must contain the pattern");
+  });
+});
+
+test("ensureGitIgnoreEntry: does not duplicate an existing pattern (repeat-run idempotent)", () => {
+  withTempProjectForGitignore((dir) => {
+    writeFileSync(join(dir, ".gitignore"), "node_modules/\n");
+    const first = ensureGitIgnoreEntry(dir, ".opencode/run/");
+    const second = ensureGitIgnoreEntry(dir, ".opencode/run/");
+    assert.strictEqual(first, true, "first call adds the pattern");
+    assert.strictEqual(second, false, "repeat call must not add again");
+    const content = readFileSync(join(dir, ".gitignore"), "utf8");
+    assert.strictEqual(
+      (content.match(/\.opencode\/run\//g) || []).length,
+      1,
+      "pattern must appear exactly once",
+    );
+  });
+});
+
+test("ensureGitIgnoreEntry: dry-run does not write the file", () => {
+  withTempProjectForGitignore((dir) => {
+    const added = ensureGitIgnoreEntry(dir, ".opencode/run/", { dryRun: true });
+    assert.strictEqual(added, true, "dry-run reports it would add");
+    assert.ok(!existsSync(join(dir, ".gitignore")), "dry-run must not create .gitignore");
+  });
+});
+
+test("ensureGitIgnoreEntry: preserves comments and unrelated entries (existing-file)", () => {
+  withTempProjectForGitignore((dir) => {
+    writeFileSync(join(dir, ".gitignore"), "# comment\nnode_modules/\n*.log\n");
+    ensureGitIgnoreEntry(dir, ".opencode/run/");
+    const content = readFileSync(join(dir, ".gitignore"), "utf8");
+    assert.ok(content.includes("# comment"), "comment preserved");
+    assert.ok(content.includes("node_modules/"), "unrelated entry preserved");
+    assert.ok(content.includes("*.log"), "unrelated entry preserved");
+    assert.ok(content.includes(".opencode/run/"), "pattern added");
+  });
+});
+
 test("reinstall non-dry-run overwrites agent files and reconfigures MCP servers", () => {
   withTempConfigHome(() => {
     const r = run("reinstall.mjs", []);
@@ -922,6 +981,19 @@ test("architect installed copy is byte-identical to source", () => {
     installed,
     source,
     "installed .opencode/agents/architect.md must be byte-identical to opencode/agents/architect.md"
+  );
+});
+
+test("architect source prompt: meets the 25% byte-size reduction target", () => {
+  // Acceptance criterion: architect prompt at most 75% of the recorded
+  // 33,654-byte baseline, i.e. at least a 25% reduction in input context.
+  const BASELINE_BYTES = 33654;
+  const MAX_BYTES = Math.floor(BASELINE_BYTES * 0.75); // 25240
+  const prompt = readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT);
+  const bytes = Buffer.byteLength(prompt, "utf8");
+  assert.ok(
+    bytes <= MAX_BYTES,
+    `architect prompt is ${bytes} bytes, must be at most ${MAX_BYTES} bytes (<= 75% of the ${BASELINE_BYTES}-byte baseline, >= 25% reduction)`
   );
 });
 
@@ -1289,6 +1361,35 @@ test("architect installed copy: question menu rule replaces discovery-questions 
 });
 
 // ---------------------------------------------------------------------------
+// 10.10. Architect prompt contract regression: restored delegation checklist
+//        (correction round 1, CR-001)
+// ---------------------------------------------------------------------------
+
+function assertDelegationChecklistPresent(prompt, where) {
+  assert.match(prompt, /D\) Subagent delegation — pass full context/, `${where}: delegation section heading present`);
+  assert.match(prompt, /Delegation checklist/i, `${where}: delegation checklist present`);
+  for (const field of ["Change name", "Summary", "Tech stack", "Existing patterns", "Constraints", "Scope", "Artifacts", "Acceptance"]) {
+    assert.match(prompt, new RegExp(field), `${where}: delegation field "${field}" present`);
+  }
+  assert.match(prompt, /@developer/, `${where}: @developer role handoff present`);
+  assert.match(prompt, /@test-engineer/, `${where}: @test-engineer role handoff present`);
+  assert.match(prompt, /@ux-designer/, `${where}: @ux-designer role handoff present`);
+  assert.match(prompt, /Never delegate with only a change name/, `${where}: anti-short-delegation rule present`);
+  assert.ok(
+    !/AGENTS\.md \(delegation section\)/.test(prompt),
+    `${where}: must not point to the nonexistent AGENTS.md delegation section`,
+  );
+}
+
+test("architect source prompt: restored delegation checklist replaces missing AGENTS section (CR-001)", () => {
+  assertDelegationChecklistPresent(readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT), "fuente");
+});
+
+test("architect installed copy: restored delegation checklist replaces missing AGENTS section (CR-001)", () => {
+  assertDelegationChecklistPresent(readArchitectPromptAt(ARCHITECT_INSTALLED_PROMPT), "instalado");
+});
+
+// ---------------------------------------------------------------------------
 // 10.9. Architect prompt contract regression: execution-mode question
 //       (change architect-asks-execution-mode)
 // ---------------------------------------------------------------------------
@@ -1360,6 +1461,20 @@ function assertSubagentsReportQuestionsToArchitect() {
     }
   }
 }
+
+// command-runner deliberately does NOT delegate user questions via the menu:
+// per CR-001 it reports blockers to @architect directly and never invokes the
+// question tool, so it is excluded from the question-menu delegation roster.
+test("command-runner prompt: does not delegate user questions via question menu", () => {
+  for (const dir of ["opencode/agents", ".opencode/agents"]) {
+    const path = join(process.cwd(), dir, "command-runner.md");
+    const content = readFileSync(path, "utf8");
+    assert.ok(
+      !SUBAGENT_DELEGATION_REGEX.test(content),
+      `${dir}/command-runner.md must not delegate user questions via the OpenCode question menu`,
+    );
+  }
+});
 
 test("subagent files: all eight report user questions to @architect via menu", () => {
   assertSubagentsReportQuestionsToArchitect();
@@ -1462,6 +1577,157 @@ test("test-engineer prompt: installed local copy also permits the test command f
   assertTestCommandAllowed(prompt, "pytest*");
   assertShellStarIsDenied(prompt);
   assertNoShellStarAllowed(prompt);
+});
+
+function assertArchitectDelegatesRoutineCommandsToCommandRunner(prompt, where) {
+  assert.match(
+    prompt,
+    /Delegate eligible routine read-only inspection commands needed outside your own loop to `@command-runner`/i,
+    `${where}: architect delegates eligible routine read-only inspection commands to @command-runner`,
+  );
+  assert.match(
+    prompt,
+    /give it the exact command, working directory, purpose, and expected signal/i,
+    `${where}: architect supplies the exact command, working directory, purpose, and expected signal`,
+  );
+  assert.match(
+    prompt,
+    /it returns a concise result and keeps complete output in/i,
+    `${where}: command-runner returns a concise result and keeps complete output in the runtime log`,
+  );
+  assert.match(
+    prompt,
+    /Delegate the project's heavy commands to `@developer`/i,
+    `${where}: architect delegates heavy project commands to @developer, not the command-runner`,
+  );
+}
+
+test("architect source prompt: delegates eligible routine read-only commands to @command-runner", () => {
+  assertArchitectDelegatesRoutineCommandsToCommandRunner(readArchitectPromptAt(ARCHITECT_SOURCE_PROMPT), "fuente");
+});
+
+test("architect installed copy: delegates eligible routine read-only commands to @command-runner", () => {
+  assertArchitectDelegatesRoutineCommandsToCommandRunner(readArchitectPromptAt(ARCHITECT_INSTALLED_PROMPT), "instalado");
+});
+
+// ---------------------------------------------------------------------------
+// 10.7. Command-runner agent contract: runtime-log-only file output
+//       (capability: delegated-command-execution)
+// ---------------------------------------------------------------------------
+
+const COMMAND_RUNNER_SOURCE = join(process.cwd(), "opencode", "agents", "command-runner.md");
+const COMMAND_RUNNER_INSTALLED = join(process.cwd(), ".opencode", "agents", "command-runner.md");
+
+function readCommandRunnerPrompt() {
+  return readFileSync(COMMAND_RUNNER_SOURCE, "utf8");
+}
+
+function readInstalledCommandRunnerPrompt() {
+  return readFileSync(COMMAND_RUNNER_INSTALLED, "utf8");
+}
+
+function assertCommandRunnerWritesOnlyCommandLogs(prompt) {
+  const logResource = ".opencode/run/**/commands/*.log";
+  const escapedLogResource = escapeRegExp(logResource);
+  const logPattern = new RegExp(
+    `action: edit\\s+resource: "${escapedLogResource}"\\s+effect: allow`,
+  );
+  assert.match(
+    prompt,
+    logPattern,
+    `command-runner must allow edit on ${logResource}`,
+  );
+  // The broad whole-tree grant must not exist: gate bundles, verdicts,
+  // telemetry and other .opencode/run artifacts stay out of scope.
+  const runTree = ".opencode/run/**";
+  const escapedRunTree = escapeRegExp(runTree);
+  const broadPattern = new RegExp(
+    `action: edit[\\s\\S]{0,80}?resource: "${escapedRunTree}"[\\s\\S]{0,40}?effect: allow`,
+  );
+  assert.ok(
+    !broadPattern.test(prompt),
+    `command-runner must not allow edit on the whole ${runTree} tree`,
+  );
+  assert.match(
+    prompt,
+    /action: edit\s+resource: "\*"\s+effect: deny/,
+    "command-runner must retain the global edit deny on *",
+  );
+}
+
+test("command-runner prompt: file output limited to command logs", () => {
+  assertCommandRunnerWritesOnlyCommandLogs(readCommandRunnerPrompt());
+});
+
+test("command-runner installed prompt: file output limited to command logs", () => {
+  assertCommandRunnerWritesOnlyCommandLogs(readInstalledCommandRunnerPrompt());
+});
+
+test("command-runner installed copy is byte-identical to source", () => {
+  const source = readCommandRunnerPrompt();
+  const installed = readInstalledCommandRunnerPrompt();
+  assert.strictEqual(
+    installed,
+    source,
+    "installed .opencode/agents/command-runner.md must be byte-identical to opencode/agents/command-runner.md"
+  );
+});
+
+// ---------------------------------------------------------------------------
+// 10.8. Command-runner agent contract regression: pure command-runner role
+//       (correction round 1, CR-001)
+// ---------------------------------------------------------------------------
+
+function assertCommandRunnerIsPureCommandRunner(prompt, where) {
+  // Keeps its command report contract.
+  assert.match(prompt, /## Command report/, `${where}: command-runner keeps its command report contract`);
+  assert.match(prompt, /Exit status: <code>/, `${where}: command-runner reports exit status`);
+  assert.match(prompt, /Elapsed: <duration>/, `${where}: command-runner reports elapsed time`);
+  assert.match(prompt, /Outcome: <ok/, `${where}: command-runner reports outcome`);
+  assert.match(
+    prompt,
+    /Log reference: .opencode\/run\/<change>\/commands\/<invocation>.log/,
+    `${where}: command-runner reports the runtime-log reference`,
+  );
+  assert.match(
+    prompt,
+    /concise outcome summary/,
+    `${where}: command-runner returns a concise outcome summary`,
+  );
+  // No reviewer/context-bundle verdict instructions.
+  assert.ok(
+    !prompt.includes("## Context bundle and verdict"),
+    `${where}: command-runner has no Context bundle and verdict section`,
+  );
+  assert.ok(
+    !/write your verdict/.test(prompt),
+    `${where}: command-runner has no verdict-writing instruction`,
+  );
+  assert.ok(
+    !/verdict artifact path/.test(prompt),
+    `${where}: command-runner has no verdict artifact path instruction`,
+  );
+  // No user-question delegation instructions.
+  assert.ok(
+    !prompt.includes("## User Decision Delegation"),
+    `${where}: command-runner has no User Decision Delegation section`,
+  );
+  assert.ok(
+    !/question tool/.test(prompt),
+    `${where}: command-runner has no question tool instruction`,
+  );
+  assert.ok(
+    !/selection menu/.test(prompt),
+    `${where}: command-runner has no selection menu instruction`,
+  );
+}
+
+test("command-runner prompt: pure command-runner contract only", () => {
+  assertCommandRunnerIsPureCommandRunner(readCommandRunnerPrompt(), "fuente");
+});
+
+test("command-runner installed prompt: pure command-runner contract only", () => {
+  assertCommandRunnerIsPureCommandRunner(readInstalledCommandRunnerPrompt(), "instalado");
 });
 
 // ---------------------------------------------------------------------------

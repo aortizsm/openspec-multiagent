@@ -32,7 +32,7 @@ regeneration. Everything between the markers is owned by the generator.
 - `npm run rollback` — node scripts/rollback.mjs rollback
 - `npm run rollback:save` — node scripts/rollback.mjs save
 - `npm run setup` — node scripts/setup.mjs
-- `npm run test` — node tests/run.mjs && node tests/lib.test.mjs && node tests/agent-model-plugin.test.mjs && node tests/orchestrator-gates.test.mjs && node tests/context-bundles.test.mjs && node tests/pipeline-profiles.test.mjs && node tests/baseline-util.test.mjs && node tests/init-codegraph.test.mjs && node tests/notify-plugin.test.mjs
+- `npm run test` — node tests/run.mjs && node tests/lib.test.mjs && node tests/agent-model-plugin.test.mjs && node tests/orchestrator-gates.test.mjs && node tests/context-bundles.test.mjs && node tests/pipeline-profiles.test.mjs && node tests/baseline-util.test.mjs && node tests/init-codegraph.test.mjs && node tests/notify-plugin.test.mjs && node tests/codex-support.test.mjs
 
 ### Script `--help` output
 
@@ -44,6 +44,7 @@ openspec-multiagent init - Set up the multi-agent workflow in a project.
 
 Options:
   --global-agents        Install the agents for every project instead of this one
+  --host <host>          Select the AI host: 'opencode' (default) or 'codex'
   --context7 <mode>      How to wire Context7: 'remote' (default), 'local', or 'none'
   --api-key <KEY>        Include a Context7 API key for higher rate limits
   --no-api-key           Configure Context7 without an API key (the default)
@@ -55,11 +56,11 @@ Options:
   --help                 Show this help
 
 Wizard steps (6):
-  1. OpenSpec project      — runs 'openspec init --tools opencode'
-  2. Agent definitions     — copies .opencode/agents into the project
-  3. CodeGraph MCP server  — mandatory, installs and wires @colbymchenry/codegraph
-  4. Context7 MCP server   — optional, remote/local, with/without API key
-  5. Engram MCP server     — optional, local binary on PATH (ENGRAM_BIN)
+  1. OpenSpec project      — runs 'openspec init --tools <host>' (opencode or codex)
+  2. Agent definitions     — OpenCode: copies .opencode/agents; Codex: installs .codex/agents + .agents/skills/openspec-multiagent
+  3. CodeGraph MCP server  — mandatory, installs and wires @colbymchenry/codegraph (OpenCode only; skipped for Codex)
+  4. Context7 MCP server   — optional, remote/local (OpenCode only; skipped for Codex)
+  5. Engram MCP server     — optional (OpenCode only; skipped for Codex)
   6. Verification          — runs check.mjs and prints status: READY
 
 Run it inside the project you want to use the workflow in.
@@ -90,6 +91,25 @@ Options:
   --help      Show this help
 ```
 
+#### `node scripts/install-codex.mjs` --help
+
+```text
+exit code: 0
+install-codex.mjs - Copy Codex agent definitions and the workflow skill into a project.
+
+Usage:
+  node scripts/install-codex.mjs             # install into the current project
+  node scripts/install-codex.mjs --dry-run   # show what would be copied without writing
+  node scripts/install-codex.mjs --force     # overwrite existing files
+  node scripts/install-codex.mjs --help      # show this help
+
+Installs only into the target project (never CODEX_HOME or user-global Codex):
+  ./.codex/agents/*.toml          Codex custom agent definitions
+  ./.agents/skills/openspec-multiagent/*   OpenSpec multi-agent workflow skill
+
+Existing files are preserved unless --force is given.
+```
+
 #### `node scripts/install-context7.mjs` --help
 
 ```text
@@ -117,6 +137,30 @@ Options:
   --print            Print the JSON snippet and exit without touching any file
   --remove           Remove the engram MCP entry
   --help             Show this help
+```
+
+#### `node scripts/install-global.mjs` --help
+
+```text
+exit code: 0
+install-global.mjs - Install Codex agents and the OpenSpec workflow skill globally.
+
+Usage:
+  node scripts/install-global.mjs                  # install for both hosts (user home)
+  node scripts/install-global.mjs --host opencode  # only OpenCode agents globally
+  node scripts/install-global.mjs --host codex     # only Codex agents + skill globally
+  node scripts/install-global.mjs --host both      # both hosts globally
+  node scripts/install-global.mjs --dry-run        # report actions without writing
+  node scripts/install-global.mjs --force          # overwrite existing files
+  node scripts/install-global.mjs --help           # show this help
+
+Installs into user-level locations only:
+  ~/.config/opencode/agents/*.md      OpenCode agent definitions
+  ~/.codex/agents/*.toml              Codex custom agent definitions
+  ~/.agents/skills/openspec-multiagent/*   OpenSpec multi-agent workflow skill
+
+Never writes to CODEX_HOME outside the intended Codex agent location.
+Existing files are preserved unless --force is given.
 ```
 
 #### `node scripts/install-notify.mjs` --help

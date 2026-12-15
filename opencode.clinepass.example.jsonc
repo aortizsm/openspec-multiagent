@@ -26,6 +26,7 @@
     "verifier": { "model": "cline-pass/muse-spark-1.3-contributor" },
     "repo-scout": { "model": "cline-pass/deepseek-v4.1-flash" },
     "diff-summarizer": { "model": "cline-pass/muse-spark-1.3-contributor" },
+    "command-runner": { "model": "cline-pass/mimo-v2.6-flash" },
     "ux-designer": { "model": "cline-pass/mimo-v2.6-flash" },
     "code-reviewer": { "model": "cline-pass/glm-5.3-flash" },
     "security-reviewer": { "model": "cline-pass/glm-5.3-flash" }

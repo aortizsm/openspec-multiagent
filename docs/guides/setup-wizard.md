@@ -81,6 +81,7 @@ Opciones de `scripts/init.mjs`:
 | `--skip-openspec-init` | No ejecuta `openspec init` (asume que ya está hecho). |
 | `--no-prompt` | No pregunta nada; usa los valores por defecto (scripts/CI). |
 | `--dry-run` | Muestra lo que haría sin cambiar nada. |
+| `--host <host>` | Selecciona el host de IA: `opencode` (predeterminado) o `codex`. Un valor distinto falla con error antes de escribir. |
 | `--help` | Muestra la ayuda. |
 
 Ejemplos:
@@ -96,7 +97,27 @@ npx openspec-multiagent init --context7 remote --api-key "$CONTEXT7_API_KEY" --e
 npx openspec-multiagent init --dry-run
 ```
 
-Los seis pasos de `init` son: (1) proyecto OpenSpec con `openspec init --tools opencode --no-animation`, (2) definiciones de agentes y selector global `/agent-models`, (3) CodeGraph obligatorio, (4) Context7 opcional, (5) Engram opcional, (6) verificación con `check.mjs`.
+### Selección de host (OpenCode o Codex)
+
+El wizard inicializa el proyecto destino para un host de IA y valida el host antes de escribir nada:
+
+- **Interactivo sin `--host`:** ofrece OpenCode y Codex, y configura la elección seleccionada.
+- **`--host opencode` o `--host codex`:** configura el host indicado sin preguntar.
+- **Sin TTY y sin `--host`:** elige OpenCode por defecto, manteniendo la compatibilidad con scripts y CI.
+- **Valor inválido:** termina con error antes de modificar el proyecto.
+- **`--dry-run`:** informa de las acciones sin escribir nada.
+
+Con **OpenCode** se ejecuta el setup actual sin cambios: `openspec init --tools opencode`, definiciones de agente en `.opencode/agents`, selector de modelos de agent-models, plugin de notificaciones de progreso, y los servidores MCP CodeGraph (obligatorio), Context7 y Engram.
+
+Con **Codex** se ejecuta `openspec init --tools codex` (solo el proyecto destino), se instalan siete agentes personalizados de Codex en `.codex/agents/` y la habilidad `openspec-multiagent` en `.agents/skills/openspec-multiagent/`, y se omiten todos los pasos solo de OpenCode (CodeGraph, Context7, Engram, agent-models, notificaciones de progreso). Nunca se modifica `CODEX_HOME` ni la configuración de usuario global de Codex; la extensión de VS Code se instala y se accede a ella por separado. Elegir un host añade sus archivos sin borrar los del otro host.
+
+En ambos hosts, el wizard añade idempotentemente `.opencode/run/` a `.gitignore` (preservando comentarios y entradas existentes) para que los logs de runtime del `@command-runner` no se rastreen en Git.
+
+Los seis pasos de `init` son los siguientes cuando el host es **OpenCode**: (1) proyecto OpenSpec con `openspec init --tools opencode --no-animation`, (2) definiciones de agentes en `.opencode/agents` y selector global `/agent-models`, (3) CodeGraph obligatorio, (4) Context7 opcional, (5) Engram opcional, (6) verificación con `check.mjs`.
+
+Cuando el host es **Codex**, los pasos se adaptan: (1) proyecto OpenSpec con `openspec init --tools codex --no-animation`, (2) definiciones de agente personalizado de Codex en `.codex/agents/*.toml` y la habilidad `openspec-multiagent` en `.agents/skills/openspec-multiagent/SKILL.md` a través de `scripts/install-codex.mjs`, (3) CodeGraph omitido (solo OpenCode), (4) Context7 omitido (solo OpenCode), (5) Engram omitido (solo OpenCode), (6) verificación con `check.mjs`. El Codex path nunca toca `CODEX_HOME` ni la configuración de usuario global de Codex; la extensión de VS Code se instala y se accede a ella por separado.
+
+El comando `npx openspec-multiagent install --host <host>` es independiente de `init`: instala una vez por máquina en el directorio de usuario (agentes de Codex en `~/.codex/agents/`, la habilidad en `~/.agents/skills/openspec-multiagent/` y agentes de OpenCode en `~/.config/opencode/agents/`) y **no inicializa ni modifica ningún proyecto**. Para configurar un proyecto destino usa siempre `npx openspec-multiagent init --host <host>`; `install` no crea ni toca archivos de proyecto.
 
 ## Cómo verificar que funciona
 
