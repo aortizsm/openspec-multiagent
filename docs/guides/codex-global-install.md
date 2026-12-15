@@ -126,7 +126,7 @@ salida 0"]
 a ~/.config/opencode/agents/"]
     F -->|"no"| H["¿--host codex o both?"]
     G --> H
-    H -->|"sí"| I["Copiar seis agentes Codex (.toml)
+    H -->|"sí"| I["Copiar siete agentes Codex (.toml)
 a ~/.codex/agents/
 Copiar la habilidad a
 ~/.agents/skills/openspec-multiagent/"]

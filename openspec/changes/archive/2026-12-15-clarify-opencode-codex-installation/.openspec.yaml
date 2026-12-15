@@ -1,0 +1,5 @@
+schema: spec-driven
+created: 2026-12-15
+x-pipeline: standard
+skip_specs: true
+x-correction_rounds: 3

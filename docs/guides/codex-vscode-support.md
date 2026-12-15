@@ -52,7 +52,7 @@ Opciones relevantes de `scripts/init.mjs`:
 ### Instalación directa de los assets de Codex
 
 ```bash
-# Instala los seis agentes y la habilidad en el proyecto actual
+# Instala los siete agentes y la habilidad en el proyecto actual
 node scripts/install-codex.mjs
 
 # Fuerza la sobrescritura de archivos existentes
@@ -141,7 +141,7 @@ flowchart TD
     D --> F
     F -->|"OpenCode"| H["Setup OpenCode existente (sin cambios)"]
     F -->|"Codex"| I["openspec init --tools codex en el proyecto"]
-    I --> J["Copia .codex/agents/*.toml (6 agentes)"]
+    I --> J["Copia .codex/agents/*.toml (7 agentes)"]
     J --> K["Copia .agents/skills/openspec-multiagent/SKILL.md"]
     K --> L["Chat de Codex VS Code: usa openspec-multiagent"]
     L --> M["Aprobación explícita del diseño (lenguaje natural)"]
